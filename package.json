@@ -1,0 +1,29 @@
+{
+  "name": "kaho",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "npm run build && npx wrangler dev",
+    "dev:web": "npm --workspace=apps/web run dev",
+    "dev:worker": "npx wrangler dev",
+    "build": "npm --workspace=apps/web run build",
+    "typecheck": "npm --workspace=packages/shared run typecheck && npm --workspace=apps/web run typecheck && npm --workspace=apps/worker run typecheck",
+    "test": "npm run test:unit && npm run test:worker",
+    "test:unit": "vitest run tests/unit",
+    "test:worker": "vitest run --config vitest.worker.config.ts",
+    "test:load350": "node tests/load/load350.mjs",
+    "cf:types": "npx wrangler types apps/worker/worker-configuration.d.ts",
+    "db:migrate:local": "npx wrangler d1 migrations apply kaho-db --local"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-pool-workers": "^0.8.28",
+    "typescript": "^5.8.2",
+    "vitest": "^3.1.1",
+    "wrangler": "^4.14.0"
+  }
+}

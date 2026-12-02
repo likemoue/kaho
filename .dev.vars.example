@@ -1,0 +1,7 @@
+# Local development only - NEVER set DEV_AUTH_BYPASS=true in production
+DEV_AUTH_BYPASS=true
+DEV_AUTH_EMAIL=admin@ism.io.vn
+
+# Production Cloudflare Access settings (configure via `wrangler secret put` in prod)
+CF_ACCESS_TEAM_DOMAIN=https://your-team.cloudflareaccess.com
+CF_ACCESS_AUD=your-access-aud-tag
