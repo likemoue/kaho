@@ -30,6 +30,7 @@ import {
 } from "@kaho/shared";
 import { useI18n } from "../i18n/I18nContext";
 import { Navbar } from "../components/Navbar";
+import { Footer } from "../components/Footer";
 import { compressAndUploadImage } from "../lib/imageCompress";
 import {
   downloadSampleExcel,
@@ -428,55 +429,61 @@ export function AdminPage() {
 
   if (authError) {
     return (
-      <div className="min-h-screen bg-slate-950 text-white">
+      <div className="flex min-h-screen flex-col bg-[#FAF6EF] text-[#221E1A]">
         <Navbar />
-        <div className="mx-auto max-w-lg px-4 pt-20 text-center">
-          <div className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-6">
-            <p className="text-lg font-semibold text-rose-300">{authError}</p>
+        <div className="mx-auto flex w-full max-w-lg flex-1 items-center justify-center px-4 text-center">
+          <div className="paper-card rounded-2xl border-rose-300 bg-rose-50 p-6">
+            <p className="text-lg font-bold text-rose-700">{authError}</p>
           </div>
         </div>
+        <Footer />
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-950 via-slate-900 to-indigo-950 text-slate-100">
+    <div className="flex min-h-screen flex-col bg-[#FAF6EF] text-[#221E1A]">
       <Navbar adminEmail={email} />
 
-      <main className="mx-auto max-w-6xl px-4 py-8">
+      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 sm:py-8">
         {banner && (
-          <div className="mb-6 flex items-center justify-between rounded-xl border border-violet-400/30 bg-violet-500/15 px-4 py-3 text-sm text-violet-100">
+          <div className="mb-6 flex items-center justify-between rounded-xl border border-[#C2592B]/30 bg-[#FDF9F3] px-4 py-3 text-sm font-medium text-[#221E1A] shadow-sm">
             <span>{banner}</span>
-            <button onClick={() => setBanner(null)} className="text-xs underline">
+            <button
+              type="button"
+              onClick={() => setBanner(null)}
+              className="cursor-pointer text-xs font-bold text-[#C2592B] underline"
+            >
               {t.common.close}
             </button>
           </div>
         )}
 
         {activeRooms.length > 0 && (
-          <section className="mb-6 rounded-2xl border border-emerald-400/35 bg-emerald-500/10 p-4 backdrop-blur">
-            <h2 className="mb-3 flex items-center gap-2 text-sm font-bold text-emerald-200">
-              <Radio className="h-4 w-4 animate-pulse text-emerald-400" />
+          <section className="paper-card mb-6 rounded-2xl border-[#1D6F5A]/30 bg-emerald-50/70 p-4">
+            <h2 className="mb-3 flex items-center gap-2 text-sm font-extrabold text-[#1D6F5A]">
+              <Radio className="h-4 w-4 animate-pulse text-[#1D6F5A]" />
               {t.admin.activeRoomsTitle} ({activeRooms.length})
             </h2>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {activeRooms.map((r) => (
                 <div
                   key={r.sessionId}
-                  className="flex items-center justify-between rounded-xl border border-emerald-400/25 bg-slate-950/60 px-4 py-3"
+                  className="flex items-center justify-between rounded-xl border border-[#E6DCCD] bg-white px-4 py-3 shadow-xs"
                 >
                   <div>
-                    <div className="text-sm font-bold text-white">
-                      {r.quizTitle} <span className="text-amber-300">#{r.pin}</span>
+                    <div className="text-sm font-bold text-[#221E1A]">
+                      {r.quizTitle}{" "}
+                      <span className="font-mono-num text-[#C2592B]">#{r.pin}</span>
                     </div>
-                    <div className="text-xs text-slate-300">
+                    <div className="text-xs text-[#6F655B]">
                       {r.playerCount} {t.common.players} · {r.phase}
                     </div>
                   </div>
                   <button
                     type="button"
                     onClick={() => navigate(`/host/${r.pin}`)}
-                    className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-500"
+                    className="paper-lift cursor-pointer rounded-lg bg-[#1D6F5A] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#165948]"
                   >
                     {t.admin.resumeHostBtn}
                   </button>
@@ -489,22 +496,22 @@ export function AdminPage() {
         <div className="grid gap-6 lg:grid-cols-12">
           {/* Left column: Quizzes list + Past sessions */}
           <div className="space-y-6 lg:col-span-5">
-            <section className="rounded-2xl border border-white/10 bg-white/5 p-5 backdrop-blur">
-              <div className="mb-4 flex items-center justify-between gap-2">
-                <h1 className="text-xl font-bold text-white">{t.admin.title}</h1>
+            <section className="paper-card rounded-2xl p-5">
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                <h1 className="text-xl font-extrabold text-[#221E1A]">{t.admin.title}</h1>
                 <div className="flex gap-2">
                   <button
                     type="button"
                     onClick={handleCreateSampleQuiz}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-amber-400/30 bg-amber-500/15 px-3 py-2 text-xs font-semibold text-amber-200 transition hover:bg-amber-500/25"
+                    className="paper-lift inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-xl border border-[#E6DCCD] bg-[#F3ECE1] px-3 py-2 text-xs font-bold text-[#221E1A] hover:bg-[#E6DCCD]/60"
                   >
-                    <Sparkles className="h-3.5 w-3.5" />
+                    <Sparkles className="h-3.5 w-3.5 text-[#C2592B]" />
                     Demo
                   </button>
                   <button
                     type="button"
                     onClick={() => setShowNewQuiz(true)}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-violet-600 px-3.5 py-2 text-xs font-semibold text-white shadow-lg shadow-violet-600/30 transition hover:bg-violet-500"
+                    className="paper-lift inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-xl bg-[#C2592B] px-3.5 py-2 text-xs font-bold text-white shadow-xs hover:bg-[#AD4B20]"
                   >
                     <Plus className="h-4 w-4" />
                     {t.admin.newQuizBtn}
@@ -521,10 +528,10 @@ export function AdminPage() {
                       setQuizFilter(f);
                       void loadDashboard(f);
                     }}
-                    className={`rounded-lg px-3 py-1 font-semibold transition ${
+                    className={`cursor-pointer rounded-lg px-3 py-1.5 font-bold transition ${
                       quizFilter === f
-                        ? "bg-violet-600 text-white"
-                        : "bg-white/5 text-slate-300 hover:bg-white/10"
+                        ? "bg-[#C2592B] text-white"
+                        : "bg-[#F3ECE1] text-[#6F655B] hover:text-[#221E1A]"
                     }`}
                   >
                     {f === "all" ? t.admin.filterAll : t.admin.filterMine}
@@ -535,7 +542,7 @@ export function AdminPage() {
               {showNewQuiz && (
                 <form
                   onSubmit={handleCreateQuiz}
-                  className="mb-4 space-y-3 rounded-xl border border-white/15 bg-slate-900/80 p-4"
+                  className="mb-4 space-y-3 rounded-xl border border-[#E6DCCD] bg-[#FAF6EF] p-4"
                 >
                   <input
                     type="text"
@@ -543,21 +550,21 @@ export function AdminPage() {
                     value={newTitle}
                     onChange={(e) => setNewTitle(e.target.value)}
                     placeholder={t.admin.quizTitle}
-                    className="w-full rounded-lg border border-white/15 bg-slate-950 px-3 py-2 text-sm text-white outline-none focus:border-violet-400"
+                    className="w-full rounded-lg border border-[#E6DCCD] bg-white px-3 py-2 text-sm text-[#221E1A] outline-none focus:border-[#C2592B]"
                   />
                   <input
                     type="text"
                     value={newDesc}
                     onChange={(e) => setNewDesc(e.target.value)}
                     placeholder={t.admin.quizDescription}
-                    className="w-full rounded-lg border border-white/15 bg-slate-950 px-3 py-2 text-sm text-white outline-none focus:border-violet-400"
+                    className="w-full rounded-lg border border-[#E6DCCD] bg-white px-3 py-2 text-sm text-[#221E1A] outline-none focus:border-[#C2592B]"
                   />
                   <select
                     value={newVisibility}
                     onChange={(e) =>
                       setNewVisibility(e.target.value === "private" ? "private" : "shared")
                     }
-                    className="w-full rounded-lg border border-white/15 bg-slate-950 px-3 py-2 text-xs text-white"
+                    className="w-full rounded-lg border border-[#E6DCCD] bg-white px-3 py-2 text-xs font-medium text-[#221E1A]"
                   >
                     <option value="shared">{t.admin.visibilityShared}</option>
                     <option value="private">{t.admin.visibilityPrivate}</option>
@@ -566,13 +573,13 @@ export function AdminPage() {
                     <button
                       type="button"
                       onClick={() => setShowNewQuiz(false)}
-                      className="rounded-lg px-3 py-1.5 text-xs text-slate-300 hover:bg-white/10"
+                      className="cursor-pointer rounded-lg px-3 py-1.5 text-xs font-semibold text-[#6F655B] hover:bg-[#F3ECE1]"
                     >
                       {t.common.cancel}
                     </button>
                     <button
                       type="submit"
-                      className="rounded-lg bg-violet-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-violet-500"
+                      className="cursor-pointer rounded-lg bg-[#C2592B] px-3.5 py-1.5 text-xs font-bold text-white hover:bg-[#AD4B20]"
                     >
                       {t.common.create}
                     </button>
@@ -581,9 +588,9 @@ export function AdminPage() {
               )}
 
               {loading ? (
-                <p className="py-6 text-center text-sm text-slate-400">{t.common.loading}</p>
+                <p className="py-6 text-center text-sm text-[#6F655B]">{t.common.loading}</p>
               ) : quizzes.length === 0 ? (
-                <p className="py-6 text-center text-sm text-slate-400">{t.admin.emptyQuizzes}</p>
+                <p className="py-6 text-center text-sm text-[#6F655B]">{t.admin.emptyQuizzes}</p>
               ) : (
                 <ul className="space-y-2.5">
                   {quizzes.map((quiz) => {
@@ -593,23 +600,23 @@ export function AdminPage() {
                         key={quiz.id}
                         className={`rounded-xl border p-3.5 transition ${
                           active
-                            ? "border-violet-400 bg-violet-500/15"
-                            : "border-white/10 bg-slate-900/50 hover:border-white/25"
+                            ? "border-[#C2592B] bg-[#FDF9F3] shadow-xs"
+                            : "border-[#E6DCCD] bg-white hover:border-[#C2592B]/50"
                         }`}
                       >
                         <div className="flex items-start justify-between gap-2">
                           <button
                             type="button"
                             onClick={() => void loadQuizDetail(quiz.id)}
-                            className="flex-1 text-left"
+                            className="flex-1 cursor-pointer text-left"
                           >
-                            <div className="flex items-center gap-1.5 font-semibold text-white">
+                            <div className="flex items-center gap-1.5 font-bold text-[#221E1A]">
                               {quiz.visibility === "private" && (
-                                <Lock className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+                                <Lock className="h-3.5 w-3.5 shrink-0 text-[#C2592B]" />
                               )}
                               <span>{quiz.title}</span>
                             </div>
-                            <div className="mt-1 text-xs text-slate-400">
+                            <div className="mt-1 text-xs text-[#6F655B]">
                               {quiz.questionCount ?? 0} {t.admin.questionsCount.toLowerCase()}
                             </div>
                           </button>
@@ -619,7 +626,7 @@ export function AdminPage() {
                               onClick={() => void handleHostQuiz(quiz.id)}
                               disabled={(quiz.questionCount ?? 0) === 0}
                               title={t.admin.hostNow}
-                              className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-xs font-semibold text-white transition hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-40"
+                              className="paper-lift inline-flex min-h-[34px] cursor-pointer items-center gap-1 rounded-lg bg-[#1D6F5A] px-2.5 py-1.5 text-xs font-bold text-white hover:bg-[#165948] disabled:cursor-not-allowed disabled:opacity-40"
                             >
                               <Play className="h-3.5 w-3.5" />
                               {t.admin.hostNow}
@@ -628,14 +635,14 @@ export function AdminPage() {
                               type="button"
                               onClick={() => void handleDuplicateQuiz(quiz.id)}
                               title={t.admin.duplicateQuiz}
-                              className="rounded-lg p-1.5 text-slate-400 transition hover:bg-white/10 hover:text-white"
+                              className="cursor-pointer rounded-lg p-1.5 text-[#6F655B] transition hover:bg-[#F3ECE1] hover:text-[#221E1A]"
                             >
                               <Copy className="h-4 w-4" />
                             </button>
                             <button
                               type="button"
                               onClick={() => void handleDeleteQuiz(quiz.id)}
-                              className="rounded-lg p-1.5 text-slate-400 transition hover:bg-rose-500/20 hover:text-rose-300"
+                              className="cursor-pointer rounded-lg p-1.5 text-[#6F655B] transition hover:bg-rose-50 hover:text-rose-700"
                               title={t.common.delete}
                             >
                               <Trash2 className="h-4 w-4" />
@@ -650,25 +657,26 @@ export function AdminPage() {
             </section>
 
             {/* Past sessions & CSV export */}
-            <section className="rounded-2xl border border-white/10 bg-white/5 p-5 backdrop-blur">
-              <h2 className="mb-3 flex items-center gap-2 text-base font-bold text-white">
-                <Trophy className="h-4 w-4 text-amber-400" />
+            <section className="paper-card rounded-2xl p-5">
+              <h2 className="mb-3 flex items-center gap-2 text-base font-extrabold text-[#221E1A]">
+                <Trophy className="h-4 w-4 text-[#D97706]" />
                 {t.admin.sessionsHistory}
               </h2>
               {sessions.length === 0 ? (
-                <p className="text-xs text-slate-400">—</p>
+                <p className="text-xs text-[#6F655B]">—</p>
               ) : (
                 <ul className="space-y-2">
                   {sessions.slice(0, 8).map((s) => (
                     <li
                       key={s.id}
-                      className="flex items-center justify-between rounded-xl border border-white/10 bg-slate-900/50 px-3 py-2.5 text-xs"
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E6DCCD] bg-[#FAF6EF] px-3 py-2.5 text-xs"
                     >
                       <div>
-                        <div className="font-semibold text-white">
-                          {s.quiz_title} <span className="text-violet-300">#{s.pin}</span>
+                        <div className="font-bold text-[#221E1A]">
+                          {s.quiz_title}{" "}
+                          <span className="font-mono-num text-[#C2592B]">#{s.pin}</span>
                         </div>
-                        <div className="text-slate-400">
+                        <div className="text-[#6F655B]">
                           {s.player_count} {t.common.players} ·{" "}
                           {new Date(s.started_at).toLocaleString()}
                         </div>
@@ -677,23 +685,23 @@ export function AdminPage() {
                         <button
                           type="button"
                           onClick={() => void downloadSessionExcelReport(s.id)}
-                          className="inline-flex items-center gap-1 rounded-lg bg-emerald-600/80 px-2.5 py-1 font-medium text-white hover:bg-emerald-500"
+                          className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-[#1D6F5A] px-2.5 py-1 font-bold text-white hover:bg-[#165948]"
                         >
                           <Download className="h-3.5 w-3.5" />
                           {t.admin.exportExcelReport}
                         </button>
                         <a
                           href={`/api/admin/sessions/${s.id}/export`}
-                          className="inline-flex items-center gap-1 rounded-lg border border-white/15 px-2.5 py-1 font-medium text-slate-200 hover:bg-white/10"
+                          className="inline-flex items-center gap-1 rounded-lg border border-[#E6DCCD] bg-white px-2.5 py-1 font-bold text-[#221E1A] hover:bg-[#F3ECE1]"
                         >
-                          <Download className="h-3.5 w-3.5" />
+                          <Download className="h-3.5 w-3.5 text-[#C2592B]" />
                           {t.admin.exportReport}
                         </a>
                         <button
                           type="button"
                           onClick={() => void handleDeleteSession(s.id)}
                           title={t.common.delete}
-                          className="rounded-lg p-1.5 text-slate-400 transition hover:bg-rose-500/20 hover:text-rose-300"
+                          className="cursor-pointer rounded-lg p-1.5 text-[#6F655B] transition hover:bg-rose-50 hover:text-rose-700"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
@@ -708,31 +716,31 @@ export function AdminPage() {
           {/* Right column: Selected quiz questions editor */}
           <div className="lg:col-span-7">
             {!selectedQuiz ? (
-              <div className="flex h-full min-h-[320px] items-center justify-center rounded-2xl border border-dashed border-white/15 bg-white/[0.02] p-8 text-center text-sm text-slate-400">
+              <div className="flex h-full min-h-[320px] items-center justify-center rounded-2xl border-2 border-dashed border-[#E6DCCD] bg-white/60 p-8 text-center text-sm font-medium text-[#6F655B]">
                 {t.admin.emptyQuizzes}
               </div>
             ) : (
-              <section className="rounded-2xl border border-white/10 bg-white/5 p-5 backdrop-blur">
-                <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4">
+              <section className="paper-card rounded-2xl p-5">
+                <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-[#E6DCCD] pb-4">
                   <div>
-                    <h2 className="text-xl font-bold text-white">{selectedQuiz.title}</h2>
+                    <h2 className="text-xl font-extrabold text-[#221E1A]">{selectedQuiz.title}</h2>
                     {selectedQuiz.description && (
-                      <p className="mt-0.5 text-xs text-slate-400">{selectedQuiz.description}</p>
+                      <p className="mt-0.5 text-xs text-[#6F655B]">{selectedQuiz.description}</p>
                     )}
                   </div>
                   <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
                       onClick={() => setShowImport(true)}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-white/10"
+                      className="paper-lift inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-xl border border-[#E6DCCD] bg-[#F3ECE1] px-3 py-2 text-xs font-bold text-[#221E1A] hover:bg-[#E6DCCD]/60"
                     >
-                      <FileSpreadsheet className="h-3.5 w-3.5" />
+                      <FileSpreadsheet className="h-3.5 w-3.5 text-[#1D6F5A]" />
                       {t.admin.importCsvBtn}
                     </button>
                     <button
                       type="button"
                       onClick={openNewQuestionForm}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-violet-600 px-3 py-2 text-xs font-semibold text-white hover:bg-violet-500"
+                      className="paper-lift inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-xl bg-[#C2592B] px-3 py-2 text-xs font-bold text-white hover:bg-[#AD4B20]"
                     >
                       <Plus className="h-3.5 w-3.5" />
                       {t.admin.addQuestion}
@@ -741,7 +749,7 @@ export function AdminPage() {
                       type="button"
                       onClick={() => void handleHostQuiz(selectedQuiz.id)}
                       disabled={(selectedQuiz.questions?.length ?? 0) === 0}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-40"
+                      className="paper-lift inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-xl bg-[#1D6F5A] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#165948] disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       <Play className="h-3.5 w-3.5" />
                       {t.admin.hostNow}
@@ -756,12 +764,12 @@ export function AdminPage() {
                     ...(selectedQuiz.settings ?? {}),
                   };
                   return (
-                    <div className="mb-5 rounded-xl border border-white/10 bg-slate-900/50 p-4">
-                      <div className="mb-2.5 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-violet-300">
+                    <div className="mb-5 rounded-xl border border-[#E6DCCD] bg-[#FAF6EF] p-4">
+                      <div className="mb-2.5 flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-[#C2592B]">
                         <Settings className="h-3.5 w-3.5" />
                         {t.host.roomSettings}
                       </div>
-                      <div className="flex flex-wrap items-center gap-x-5 gap-y-2.5 text-xs text-slate-200">
+                      <div className="flex flex-wrap items-center gap-x-5 gap-y-2.5 text-xs font-medium text-[#221E1A]">
                         <label className="flex cursor-pointer items-center gap-1.5">
                           <input
                             type="checkbox"
@@ -769,7 +777,7 @@ export function AdminPage() {
                             onChange={(e) =>
                               void handleUpdateQuizSettings({ countdown321: e.target.checked })
                             }
-                            className="accent-violet-500"
+                            className="h-4 w-4 accent-[#C2592B]"
                           />
                           {t.host.countdown321}
                         </label>
@@ -782,7 +790,7 @@ export function AdminPage() {
                                 showQuestionOnPlayer: e.target.checked,
                               })
                             }
-                            className="accent-violet-500"
+                            className="h-4 w-4 accent-[#C2592B]"
                           />
                           {t.host.showQuestionOnPlayer}
                         </label>
@@ -795,7 +803,7 @@ export function AdminPage() {
                                 shuffleQuestions: e.target.checked,
                               })
                             }
-                            className="accent-violet-500"
+                            className="h-4 w-4 accent-[#C2592B]"
                           />
                           {t.host.shuffleQuestions}
                         </label>
@@ -806,7 +814,7 @@ export function AdminPage() {
                             onChange={(e) =>
                               void handleUpdateQuizSettings({ shuffleOptions: e.target.checked })
                             }
-                            className="accent-violet-500"
+                            className="h-4 w-4 accent-[#C2592B]"
                           />
                           {t.host.shuffleOptions}
                         </label>
@@ -819,7 +827,7 @@ export function AdminPage() {
                                 requireIdentity: e.target.checked,
                               })
                             }
-                            className="accent-violet-500"
+                            className="h-4 w-4 accent-[#C2592B]"
                           />
                           {t.host.requireIdentity}
                         </label>
@@ -832,12 +840,12 @@ export function AdminPage() {
                                 singleDeviceLock: e.target.checked,
                               })
                             }
-                            className="accent-violet-500"
+                            className="h-4 w-4 accent-[#C2592B]"
                           />
                           {t.host.singleDeviceLock}
                         </label>
                         <div className="flex items-center gap-1.5">
-                          <span className="text-slate-400">{t.host.autoPlayLabel}:</span>
+                          <span className="text-[#6F655B]">{t.host.autoPlayLabel}:</span>
                           <select
                             value={cfg.autoPlaySec}
                             onChange={(e) =>
@@ -845,7 +853,7 @@ export function AdminPage() {
                                 autoPlaySec: Number(e.target.value),
                               })
                             }
-                            className="rounded-lg border border-white/15 bg-slate-950 px-2 py-1 text-xs text-white"
+                            className="rounded-lg border border-[#E6DCCD] bg-white px-2.5 py-1 text-xs font-semibold text-[#221E1A]"
                           >
                             <option value={0}>{t.host.autoPlayOff}</option>
                             <option value={3}>3s</option>
@@ -863,22 +871,24 @@ export function AdminPage() {
                 {showImport && (
                   <form
                     onSubmit={handleImportCsv}
-                    className="mb-5 space-y-3 rounded-xl border border-violet-400/30 bg-slate-900/90 p-4"
+                    className="mb-5 space-y-3 rounded-xl border border-[#E6DCCD] bg-[#FAF6EF] p-4"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-sm font-semibold text-white">{t.admin.importCsvBtn}</span>
+                      <span className="text-sm font-bold text-[#221E1A]">
+                        {t.admin.importCsvBtn}
+                      </span>
                       <div className="flex flex-wrap items-center gap-3">
                         <button
                           type="button"
                           onClick={downloadSampleExcel}
-                          className="text-xs text-emerald-300 underline"
+                          className="cursor-pointer text-xs font-semibold text-[#1D6F5A] underline"
                         >
                           {t.admin.downloadSampleExcel}
                         </button>
                         <button
                           type="button"
                           onClick={handleDownloadSampleCsv}
-                          className="text-xs text-violet-300 underline"
+                          className="cursor-pointer text-xs font-semibold text-[#C2592B] underline"
                         >
                           {t.admin.downloadSampleCsv}
                         </button>
@@ -894,7 +904,7 @@ export function AdminPage() {
                               await handleSpreadsheetUpload(file);
                             }
                           }}
-                          className="text-xs text-slate-300"
+                          className="text-xs text-[#6F655B]"
                         />
                       </div>
                     </div>
@@ -902,20 +912,20 @@ export function AdminPage() {
                       rows={5}
                       value={csvText}
                       onChange={(e) => setCsvText(e.target.value)}
-                      placeholder='prompt,type,option_a,option_b,option_c,option_d,correct,time_limit_sec,points_multiplier,image_url'
-                      className="w-full rounded-lg border border-white/15 bg-slate-950 p-2.5 font-mono text-xs text-slate-100 outline-none focus:border-violet-400"
+                      placeholder="prompt,type,option_a,option_b,option_c,option_d,correct,time_limit_sec,points_multiplier,image_url"
+                      className="font-mono-num w-full rounded-lg border border-[#E6DCCD] bg-white p-2.5 text-xs text-[#221E1A] outline-none focus:border-[#C2592B]"
                     />
                     <div className="flex justify-end gap-2">
                       <button
                         type="button"
                         onClick={() => setShowImport(false)}
-                        className="rounded-lg px-3 py-1.5 text-xs text-slate-300 hover:bg-white/10"
+                        className="cursor-pointer rounded-lg px-3 py-1.5 text-xs font-semibold text-[#6F655B] hover:bg-[#F3ECE1]"
                       >
                         {t.common.cancel}
                       </button>
                       <button
                         type="submit"
-                        className="rounded-lg bg-violet-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-violet-500"
+                        className="cursor-pointer rounded-lg bg-[#C2592B] px-3.5 py-1.5 text-xs font-bold text-white hover:bg-[#AD4B20]"
                       >
                         {t.admin.importCsvBtn}
                       </button>
@@ -927,17 +937,17 @@ export function AdminPage() {
                 {showQuestionForm && (
                   <form
                     onSubmit={handleSaveQuestion}
-                    className="mb-5 space-y-4 rounded-xl border border-violet-400/35 bg-slate-900/90 p-4"
+                    className="mb-5 space-y-4 rounded-xl border border-[#C2592B]/35 bg-[#FAF6EF] p-4"
                   >
                     <div className="grid gap-3 sm:grid-cols-3">
                       <div>
-                        <label className="mb-1 block text-xs text-slate-400">
+                        <label className="mb-1 block text-xs font-semibold text-[#6F655B]">
                           {t.admin.questionType}
                         </label>
                         <select
                           value={qType}
                           onChange={(e) => handleTypeChange(e.target.value as QuestionType)}
-                          className="w-full rounded-lg border border-white/15 bg-slate-950 px-2.5 py-2 text-xs text-white"
+                          className="w-full rounded-lg border border-[#E6DCCD] bg-white px-2.5 py-2 text-xs font-medium text-[#221E1A]"
                         >
                           <option value="multiple_choice">{t.admin.typeMultipleChoice}</option>
                           <option value="true_false">{t.admin.typeTrueFalse}</option>
@@ -948,13 +958,13 @@ export function AdminPage() {
                         </select>
                       </div>
                       <div>
-                        <label className="mb-1 block text-xs text-slate-400">
+                        <label className="mb-1 block text-xs font-semibold text-[#6F655B]">
                           {t.admin.timeLimitLabel}
                         </label>
                         <select
                           value={qTimeLimit}
                           onChange={(e) => setQTimeLimit(Number(e.target.value))}
-                          className="w-full rounded-lg border border-white/15 bg-slate-950 px-2.5 py-2 text-xs text-white"
+                          className="w-full rounded-lg border border-[#E6DCCD] bg-white px-2.5 py-2 text-xs font-medium text-[#221E1A]"
                         >
                           {[5, 10, 15, 20, 30, 45, 60].map((sec) => (
                             <option key={sec} value={sec}>
@@ -964,13 +974,13 @@ export function AdminPage() {
                         </select>
                       </div>
                       <div>
-                        <label className="mb-1 block text-xs text-slate-400">
+                        <label className="mb-1 block text-xs font-semibold text-[#6F655B]">
                           {t.admin.multiplierLabel}
                         </label>
                         <select
                           value={qMultiplier}
                           onChange={(e) => setQMultiplier(Number(e.target.value) === 2 ? 2 : 1)}
-                          className="w-full rounded-lg border border-white/15 bg-slate-950 px-2.5 py-2 text-xs text-white"
+                          className="w-full rounded-lg border border-[#E6DCCD] bg-white px-2.5 py-2 text-xs font-medium text-[#221E1A]"
                         >
                           <option value={1}>{t.admin.multiplierNormal}</option>
                           <option value={2}>{t.admin.multiplierDouble}</option>
@@ -979,7 +989,7 @@ export function AdminPage() {
                     </div>
 
                     <div>
-                      <label className="mb-1 block text-xs text-slate-400">
+                      <label className="mb-1 block text-xs font-semibold text-[#6F655B]">
                         {t.admin.promptLabel}
                       </label>
                       <input
@@ -987,7 +997,7 @@ export function AdminPage() {
                         required
                         value={qPrompt}
                         onChange={(e) => setQPrompt(e.target.value)}
-                        className="w-full rounded-lg border border-white/15 bg-slate-950 px-3 py-2 text-sm text-white outline-none focus:border-violet-400"
+                        className="w-full rounded-lg border border-[#E6DCCD] bg-white px-3 py-2 text-sm font-medium text-[#221E1A] outline-none focus:border-[#C2592B]"
                       />
                     </div>
 
@@ -1010,11 +1020,13 @@ export function AdminPage() {
                           void handleImageBlobUpload(file);
                         }
                       }}
-                      className="rounded-xl border border-dashed border-white/20 bg-slate-950/60 p-3"
+                      className="rounded-xl border border-dashed border-[#D6C9B6] bg-white p-3"
                     >
                       <div className="mb-1.5 flex items-center justify-between">
-                        <label className="text-xs text-slate-400">{t.admin.imageUrlLabel}</label>
-                        <span className="text-[11px] text-slate-500">{t.admin.imageHelpText}</span>
+                        <label className="text-xs font-semibold text-[#6F655B]">
+                          {t.admin.imageUrlLabel}
+                        </label>
+                        <span className="text-[11px] text-[#6F655B]">{t.admin.imageHelpText}</span>
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
                         <input
@@ -1022,10 +1034,10 @@ export function AdminPage() {
                           value={qImageUrl}
                           onChange={(e) => setQImageUrl(e.target.value)}
                           placeholder="https://... hoặc Ctrl+V dán ảnh trực tiếp"
-                          className="flex-1 rounded-lg border border-white/15 bg-slate-950 px-3 py-2 text-xs text-white outline-none focus:border-violet-400"
+                          className="flex-1 rounded-lg border border-[#E6DCCD] bg-[#FAF6EF] px-3 py-2 text-xs text-[#221E1A] outline-none focus:border-[#C2592B]"
                         />
-                        <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-white/15 bg-white/10 px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-white/20">
-                          <ImagePlus className="h-3.5 w-3.5" />
+                        <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#E6DCCD] bg-[#F3ECE1] px-3 py-2 text-xs font-bold text-[#221E1A] hover:bg-[#E6DCCD]/60">
+                          <ImagePlus className="h-3.5 w-3.5 text-[#C2592B]" />
                           {uploadingImg ? t.admin.uploadingImage : t.admin.uploadImageBtn}
                           <input
                             type="file"
@@ -1043,12 +1055,12 @@ export function AdminPage() {
                           <img
                             src={qImageUrl}
                             alt="Preview"
-                            className="h-16 rounded-lg border border-white/15 object-cover"
+                            className="h-16 rounded-lg border border-[#E6DCCD] object-cover"
                           />
                           <button
                             type="button"
                             onClick={() => setQImageUrl("")}
-                            className="text-xs text-rose-300 underline"
+                            className="cursor-pointer text-xs font-semibold text-rose-700 underline"
                           >
                             {t.common.delete}
                           </button>
@@ -1063,8 +1075,8 @@ export function AdminPage() {
                             key={idx}
                             className={`flex items-center gap-2 rounded-lg border p-2 ${
                               qType !== "poll" && (opt.isCorrect || qType === "type_answer")
-                                ? "border-emerald-400/50 bg-emerald-500/10"
-                                : "border-white/10 bg-slate-950"
+                                ? "border-[#1D6F5A]/50 bg-emerald-50"
+                                : "border-[#E6DCCD] bg-white"
                             }`}
                           >
                             {qType !== "poll" && qType !== "type_answer" && (
@@ -1077,7 +1089,7 @@ export function AdminPage() {
                                   setQOptions(next);
                                 }}
                                 title={t.admin.correctAnswerMark}
-                                className="h-4 w-4 accent-emerald-500"
+                                className="h-4 w-4 accent-[#1D6F5A]"
                               />
                             )}
                             <input
@@ -1094,7 +1106,7 @@ export function AdminPage() {
                                   ? `${t.host.acceptedAnswersLabel} #${idx + 1}`
                                   : `Option ${String.fromCharCode(65 + idx)}`
                               }
-                              className="w-full bg-transparent text-xs text-white outline-none"
+                              className="w-full bg-transparent text-xs font-medium text-[#221E1A] outline-none"
                             />
                           </div>
                         ))}
@@ -1105,13 +1117,13 @@ export function AdminPage() {
                       <button
                         type="button"
                         onClick={() => setShowQuestionForm(false)}
-                        className="rounded-lg px-3 py-1.5 text-xs text-slate-300 hover:bg-white/10"
+                        className="cursor-pointer rounded-lg px-3 py-1.5 text-xs font-semibold text-[#6F655B] hover:bg-[#F3ECE1]"
                       >
                         {t.common.cancel}
                       </button>
                       <button
                         type="submit"
-                        className="rounded-lg bg-violet-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-violet-500"
+                        className="cursor-pointer rounded-lg bg-[#C2592B] px-4 py-1.5 text-xs font-bold text-white hover:bg-[#AD4B20]"
                       >
                         {t.common.save}
                       </button>
@@ -1124,32 +1136,32 @@ export function AdminPage() {
                   {(selectedQuiz.questions ?? []).map((q, idx) => (
                     <div
                       key={q.id}
-                      className="rounded-xl border border-white/10 bg-slate-900/60 p-4"
+                      className="rounded-xl border border-[#E6DCCD] bg-[#FAF6EF] p-4"
                     >
                       <div className="flex items-start justify-between gap-3">
                         <div className="flex-1">
-                          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
-                            <span className="rounded bg-violet-500/20 px-2 py-0.5 font-semibold text-violet-200">
+                          <div className="flex flex-wrap items-center gap-2 text-xs text-[#6F655B]">
+                            <span className="font-mono-num rounded bg-[#C2592B]/15 px-2 py-0.5 font-bold text-[#C2592B]">
                               #{idx + 1}
                             </span>
-                            <span className="inline-flex items-center gap-1">
+                            <span className="font-mono-num inline-flex items-center gap-1 font-semibold">
                               <Clock className="h-3 w-3" /> {q.timeLimitSec}s
                             </span>
                             {q.pointsMultiplier === 2 && (
-                              <span className="rounded bg-amber-500/20 px-2 py-0.5 font-semibold text-amber-300">
+                              <span className="font-mono-num rounded bg-amber-100 px-2 py-0.5 font-bold text-amber-800">
                                 2x
                               </span>
                             )}
                           </div>
-                          <p className="mt-1.5 font-semibold text-white">{q.prompt}</p>
+                          <p className="mt-1.5 font-bold text-[#221E1A]">{q.prompt}</p>
                           <div className="mt-2.5 grid gap-1.5 sm:grid-cols-2">
                             {q.options.map((o, i) => (
                               <div
                                 key={i}
-                                className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs ${
+                                className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium ${
                                   o.isCorrect
-                                    ? "bg-emerald-500/20 text-emerald-200"
-                                    : "bg-white/5 text-slate-300"
+                                    ? "border-[#1D6F5A]/30 bg-emerald-50 text-[#1D6F5A]"
+                                    : "border-[#E6DCCD] bg-white text-[#6F655B]"
                                 }`}
                               >
                                 {o.isCorrect && <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />}
@@ -1163,7 +1175,7 @@ export function AdminPage() {
                             type="button"
                             disabled={idx === 0}
                             onClick={() => void handleMoveQuestion(idx, -1)}
-                            className="rounded-lg p-1.5 text-slate-400 hover:bg-white/10 hover:text-white disabled:opacity-30"
+                            className="cursor-pointer rounded-lg p-1.5 text-[#6F655B] hover:bg-white hover:text-[#221E1A] disabled:opacity-30"
                           >
                             <ArrowUp className="h-4 w-4" />
                           </button>
@@ -1171,21 +1183,21 @@ export function AdminPage() {
                             type="button"
                             disabled={idx === (selectedQuiz.questions?.length ?? 1) - 1}
                             onClick={() => void handleMoveQuestion(idx, 1)}
-                            className="rounded-lg p-1.5 text-slate-400 hover:bg-white/10 hover:text-white disabled:opacity-30"
+                            className="cursor-pointer rounded-lg p-1.5 text-[#6F655B] hover:bg-white hover:text-[#221E1A] disabled:opacity-30"
                           >
                             <ArrowDown className="h-4 w-4" />
                           </button>
                           <button
                             type="button"
                             onClick={() => openEditQuestionForm(q)}
-                            className="rounded-lg p-1.5 text-slate-400 hover:bg-white/10 hover:text-white"
+                            className="cursor-pointer rounded-lg p-1.5 text-[#6F655B] hover:bg-white hover:text-[#221E1A]"
                           >
                             <Edit3 className="h-4 w-4" />
                           </button>
                           <button
                             type="button"
                             onClick={() => void handleDeleteQuestion(q.id)}
-                            className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-500/20 hover:text-rose-300"
+                            className="cursor-pointer rounded-lg p-1.5 text-[#6F655B] hover:bg-rose-50 hover:text-rose-700"
                           >
                             <Trash2 className="h-4 w-4" />
                           </button>
@@ -1199,6 +1211,8 @@ export function AdminPage() {
           </div>
         </div>
       </main>
+
+      <Footer />
     </div>
   );
 }

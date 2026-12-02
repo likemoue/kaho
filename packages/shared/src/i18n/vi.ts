@@ -25,6 +25,7 @@ export const vi = {
     of: "trên",
     statusOk: "Hệ thống sẵn sàng",
     statusError: "Mất kết nối máy chủ",
+    footerCredit: "© 2026 iSMART · Phát triển bởi Quí (IT Department)",
   },
   join: {
     title: "Tham gia trò chơi",

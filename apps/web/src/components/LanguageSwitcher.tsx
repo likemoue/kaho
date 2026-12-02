@@ -6,17 +6,17 @@ export function LanguageSwitcher() {
 
   return (
     <div
-      className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/10 p-1 text-xs font-semibold backdrop-blur"
+      className="inline-flex items-center gap-1 rounded-full border border-[#E6DCCD] bg-[#F3ECE1] p-1 text-xs font-semibold"
       aria-label={t.nav.language}
     >
-      <Globe className="ml-1.5 h-3.5 w-3.5 text-slate-300" />
+      <Globe className="ml-1.5 h-3.5 w-3.5 text-[#6F655B]" />
       <button
         type="button"
         onClick={() => setLocale("vi")}
-        className={`rounded-full px-2.5 py-1 transition ${
+        className={`cursor-pointer rounded-full px-2.5 py-1 transition ${
           locale === "vi"
-            ? "bg-violet-500 text-white shadow"
-            : "text-slate-300 hover:text-white"
+            ? "bg-[#C2592B] text-white shadow-sm"
+            : "text-[#6F655B] hover:text-[#221E1A]"
         }`}
       >
         VI
@@ -24,10 +24,10 @@ export function LanguageSwitcher() {
       <button
         type="button"
         onClick={() => setLocale("en")}
-        className={`rounded-full px-2.5 py-1 transition ${
+        className={`cursor-pointer rounded-full px-2.5 py-1 transition ${
           locale === "en"
-            ? "bg-violet-500 text-white shadow"
-            : "text-slate-300 hover:text-white"
+            ? "bg-[#C2592B] text-white shadow-sm"
+            : "text-[#6F655B] hover:text-[#221E1A]"
         }`}
       >
         EN

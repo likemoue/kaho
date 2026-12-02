@@ -27,6 +27,7 @@ export const en = {
     of: "of",
     statusOk: "System Ready",
     statusError: "Server Disconnected",
+    footerCredit: "© 2026 iSMART · Developed by Quí (IT Department)",
   },
   join: {
     title: "Join Quiz Game",

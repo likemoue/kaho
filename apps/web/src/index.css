@@ -1,7 +1,83 @@
 @import "tailwindcss";
 
+:root {
+  --kaho-bg: #faf6ef;
+  --kaho-surface: #ffffff;
+  --kaho-surface-alt: #f3ece1;
+  --kaho-surface-tint: #fdf9f3;
+  --kaho-border: #e6dccd;
+  --kaho-ink: #221e1a;
+  --kaho-muted: #6f655b;
+  --kaho-accent: #c2592b;
+  --kaho-accent-hover: #ad4b20;
+  --kaho-secondary: #1d6f5a;
+  --kaho-secondary-hover: #165948;
+}
+
 @layer base {
   body {
-    font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-family: "Be Vietnam Pro", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background-color: var(--kaho-bg);
+    color: var(--kaho-ink);
+  }
+
+  .font-mono-num {
+    font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@keyframes paperFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes paperBarGrow {
+  from {
+    transform: scaleY(0);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+
+.paper-enter {
+  animation: paperFadeUp 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.paper-card {
+  background-color: var(--kaho-surface);
+  border: 1.5px solid var(--kaho-border);
+  box-shadow: 0 8px 24px rgba(34, 30, 26, 0.05);
+}
+
+.paper-lift {
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 180ms ease, background-color 150ms ease;
+}
+.paper-lift:hover:not(:disabled) {
+  transform: translateY(-2px);
+}
+.paper-lift:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.paper-bar {
+  transform-origin: bottom center;
+  animation: paperBarGrow 450ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .paper-enter,
+  .paper-bar {
+    animation: none !important;
+  }
+  .paper-lift {
+    transition: none !important;
   }
 }
