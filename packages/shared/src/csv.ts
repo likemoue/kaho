@@ -72,6 +72,15 @@ const CORRECT_MAP: Record<string, number> = {
   "4": 3,
 };
 
+const VALID_TYPES = new Set<QuestionType>([
+  "multiple_choice",
+  "true_false",
+  "multi_select",
+  "type_answer",
+  "poll",
+  "word_cloud",
+]);
+
 /**
  * Parse quiz questions CSV with columns:
  * prompt,type,option_a,option_b,option_c,option_d,correct,time_limit_sec,points_multiplier,image_url
@@ -91,8 +100,27 @@ export function parseQuizCsv(csvText: string): ParsedImportQuestion[] {
       throw new Error(`Row ${i + 1}: missing question prompt`);
     }
 
-    const rawType = (cols[1] || "multiple_choice").toLowerCase();
-    const type: QuestionType = rawType === "true_false" ? "true_false" : "multiple_choice";
+    const rawType = (cols[1] || "multiple_choice").toLowerCase() as QuestionType;
+    const type: QuestionType = VALID_TYPES.has(rawType) ? rawType : "multiple_choice";
+
+    const parsedTime = Number(cols[7] || 20);
+    const timeLimitSec = Number.isFinite(parsedTime)
+      ? Math.max(5, Math.min(120, Math.round(parsedTime)))
+      : 20;
+    const pointsMultiplier: 1 | 2 = Number(cols[8]) === 2 ? 2 : 1;
+    const imageUrl = cols[9] ? cols[9] : null;
+
+    if (type === "word_cloud") {
+      questions.push({
+        type,
+        prompt,
+        imageUrl,
+        options: [],
+        timeLimitSec,
+        pointsMultiplier: 1,
+      });
+      continue;
+    }
 
     const rawOptions =
       type === "true_false"
@@ -101,8 +129,35 @@ export function parseQuizCsv(csvText: string): ParsedImportQuestion[] {
             (opt) => opt.length > 0,
           );
 
+    if (type === "type_answer") {
+      if (rawOptions.length < 1) {
+        throw new Error(`Row ${i + 1}: at least 1 accepted answer is required for type_answer`);
+      }
+      questions.push({
+        type,
+        prompt,
+        imageUrl,
+        options: rawOptions.map((text) => ({ text, isCorrect: true })),
+        timeLimitSec,
+        pointsMultiplier,
+      });
+      continue;
+    }
+
     if (rawOptions.length < 2) {
       throw new Error(`Row ${i + 1}: at least 2 answer options are required`);
+    }
+
+    if (type === "poll") {
+      questions.push({
+        type,
+        prompt,
+        imageUrl,
+        options: rawOptions.map((text) => ({ text, isCorrect: false })),
+        timeLimitSec,
+        pointsMultiplier: 1,
+      });
+      continue;
     }
 
     const correctTokens = (cols[6] || "A")
@@ -116,12 +171,6 @@ export function parseQuizCsv(csvText: string): ParsedImportQuestion[] {
     }
 
     const correctSet = new Set(correctTokens);
-    const parsedTime = Number(cols[7] || 20);
-    const timeLimitSec = Number.isFinite(parsedTime)
-      ? Math.max(5, Math.min(120, Math.round(parsedTime)))
-      : 20;
-    const pointsMultiplier: 1 | 2 = Number(cols[8]) === 2 ? 2 : 1;
-    const imageUrl = cols[9] ? cols[9] : null;
 
     questions.push({
       type,

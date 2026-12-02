@@ -1,5 +1,11 @@
 import { Hono } from "hono";
-import type { QuestionDTO, QuestionOption, QuestionType } from "@kaho/shared";
+import {
+  DEFAULT_ROOM_SETTINGS,
+  type QuestionDTO,
+  type QuestionOption,
+  type QuestionType,
+  type RoomSettings,
+} from "@kaho/shared";
 import type { AuthVariables } from "../middleware/accessAuth.js";
 
 function generatePin(): string {
@@ -10,8 +16,55 @@ function generatePin(): string {
 
 export const hostRoomRoutes = new Hono<{ Bindings: Env; Variables: AuthVariables }>();
 
+hostRoomRoutes.get("/rooms/active", async (c) => {
+  const { results } = await c.env.DB.prepare(
+    `SELECT id, quiz_id, quiz_title, pin, host_email, started_at
+     FROM game_sessions
+     WHERE status = 'active'
+     ORDER BY started_at DESC
+     LIMIT 15`,
+  ).all<{
+    id: string;
+    quiz_id: string;
+    quiz_title: string;
+    pin: string;
+    host_email: string;
+    started_at: number;
+  }>();
+
+  const activeRooms: Array<{
+    sessionId: string;
+    pin: string;
+    quizTitle: string;
+    hostEmail: string;
+    phase: string;
+    playerCount: number;
+    startedAt: number;
+  }> = [];
+
+  for (const row of results ?? []) {
+    const stub = c.env.QUIZ_ROOM.getByName(row.pin);
+    const info = await stub.getRoomInfo();
+    if (info.exists && info.phase && info.phase !== "PODIUM_FINAL") {
+      activeRooms.push({
+        sessionId: row.id,
+        pin: row.pin,
+        quizTitle: row.quiz_title,
+        hostEmail: row.host_email,
+        phase: info.phase,
+        playerCount: info.playerCount,
+        startedAt: row.started_at,
+      });
+    }
+  }
+
+  return c.json({ activeRooms });
+});
+
 hostRoomRoutes.post("/rooms", async (c) => {
-  const body = await c.req.json<{ quizId?: string }>().catch(() => null);
+  const body = await c.req
+    .json<{ quizId?: string; settings?: Partial<RoomSettings> }>()
+    .catch(() => null);
   const quizId = body?.quizId?.trim();
   if (!quizId) {
     return c.json({ error: "BAD_REQUEST", message: "quizId is required" }, 400);
@@ -60,6 +113,11 @@ hostRoomRoutes.post("/rooms", async (c) => {
     return c.json({ error: "BAD_REQUEST", message: "Quiz has no questions" }, 400);
   }
 
+  const settings: RoomSettings = {
+    ...DEFAULT_ROOM_SETTINGS,
+    ...(body?.settings ?? {}),
+  };
+
   const maxPlayers = Math.max(2, Number(c.env.MAX_PLAYERS_PER_ROOM || 350));
   const sessionId = crypto.randomUUID();
   const hostSecret = crypto.randomUUID();
@@ -77,6 +135,7 @@ hostRoomRoutes.post("/rooms", async (c) => {
       hostEmail,
       hostSecret,
       maxPlayers,
+      settings,
       questions,
     });
     if (res.ok) {
@@ -90,13 +149,13 @@ hostRoomRoutes.post("/rooms", async (c) => {
   }
 
   await c.env.DB.prepare(
-    `INSERT INTO game_sessions (id, quiz_id, quiz_title, pin, host_email, status, player_count, started_at)
-     VALUES (?, ?, ?, ?, ?, 'active', 0, ?)`,
+    `INSERT INTO game_sessions (id, quiz_id, quiz_title, pin, host_email, status, player_count, started_at, settings_json)
+     VALUES (?, ?, ?, ?, ?, 'active', 0, ?, ?)`,
   )
-    .bind(sessionId, quiz.id, quiz.title, chosenPin, hostEmail, Date.now())
+    .bind(sessionId, quiz.id, quiz.title, chosenPin, hostEmail, Date.now(), JSON.stringify(settings))
     .run();
 
-  return c.json({ sessionId, pin: chosenPin, hostSecret, maxPlayers }, 201);
+  return c.json({ sessionId, pin: chosenPin, hostSecret, maxPlayers, settings }, 201);
 });
 
 hostRoomRoutes.get("/rooms/:pin/ws", async (c) => {

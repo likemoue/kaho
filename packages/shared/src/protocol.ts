@@ -1,15 +1,29 @@
-import type { LeaderboardEntry, PlayerPublicInfo, PublicQuestion, QuestionResultSummary, RoomPhase } from "./types.js";
+import type {
+  LeaderboardEntry,
+  PlayerPublicInfo,
+  PublicQuestion,
+  QuestionResultSummary,
+  RoomPhase,
+  RoomSettings,
+} from "./types.js";
 
 export type ClientMessage =
   | { type: "PING" }
   | { type: "HOST_AUTH"; hostSecret: string }
+  | { type: "HOST_UPDATE_SETTINGS"; settings: Partial<RoomSettings> }
   | { type: "HOST_START_GAME" }
   | { type: "HOST_NEXT_STEP" }
   | { type: "HOST_END_QUESTION" }
   | { type: "HOST_KICK_PLAYER"; playerId: string }
-  | { type: "PLAYER_JOIN"; nickname: string; playerToken?: string }
+  | { type: "PLAYER_JOIN"; nickname: string; playerToken?: string; deviceId?: string; identity?: string }
   | { type: "PLAYER_RECONNECT"; playerToken: string }
-  | { type: "PLAYER_ANSWER"; questionIndex: number; choiceIndex: number };
+  | {
+      type: "PLAYER_ANSWER";
+      questionIndex: number;
+      choiceIndex?: number;
+      choiceIndices?: number[];
+      textAnswer?: string;
+    };
 
 export interface HostSyncPayload {
   role: "host";
@@ -17,6 +31,8 @@ export interface HostSyncPayload {
   pin: string;
   quizTitle: string;
   phase: RoomPhase;
+  settings: RoomSettings;
+  countdownUntil: number;
   maxPlayers: number;
   playerCount: number;
   players: PlayerPublicInfo[];
@@ -32,6 +48,8 @@ export interface PlayerSyncPayload {
   pin: string;
   quizTitle: string;
   phase: RoomPhase;
+  settings: RoomSettings;
+  countdownUntil: number;
   playerId: string | null;
   playerToken?: string;
   nickname: string | null;
@@ -44,9 +62,13 @@ export interface PlayerSyncPayload {
   lastQuestionOutcome: {
     questionIndex: number;
     isCorrect: boolean;
+    isNeutral?: boolean;
     pointsEarned: number;
     correctIndices: number[];
+    acceptedTexts?: string[];
     chosenIndex: number | null;
+    chosenIndices?: number[];
+    submittedText?: string | null;
   } | null;
   top5: LeaderboardEntry[];
   serverTime: number;
@@ -69,6 +91,8 @@ export type ErrorCode =
   | "GAME_ALREADY_STARTED"
   | "NICKNAME_INVALID"
   | "NICKNAME_TAKEN"
+  | "IDENTITY_REQUIRED"
+  | "DEVICE_ALREADY_JOINED"
   | "UNAUTHORIZED"
   | "INVALID_STATE"
   | "ALREADY_ANSWERED"

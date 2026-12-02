@@ -12,7 +12,9 @@ export function JoinPage() {
   const initialPin = (searchParams.get("pin") || "").replace(/\D/g, "").slice(0, 6);
   const [pin, setPin] = useState(initialPin);
   const [roomTitle, setRoomTitle] = useState<string | null>(null);
+  const [requireIdentity, setRequireIdentity] = useState(false);
   const [nickname, setNickname] = useState("");
+  const [identity, setIdentity] = useState("");
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -32,6 +34,7 @@ export function JoinPage() {
         phase: string;
         playerCount: number;
         maxPlayers: number;
+        requireIdentity?: boolean;
       };
       if (!data.exists) {
         setError(t.errors.ROOM_NOT_FOUND);
@@ -46,6 +49,7 @@ export function JoinPage() {
         return false;
       }
       setRoomTitle(data.quizTitle);
+      setRequireIdentity(Boolean(data.requireIdentity));
       return true;
     } catch {
       setError(t.common.statusError);
@@ -78,8 +82,18 @@ export function JoinPage() {
       setError(t.errors.NICKNAME_INVALID);
       return;
     }
+    const idTrimmed = identity.trim();
+    if (requireIdentity && idTrimmed.length < 2) {
+      setError(t.errors.IDENTITY_REQUIRED);
+      return;
+    }
     sessionStorage.setItem(`kaho_nickname_${pin}`, trimmed);
-    navigate(`/play/${pin}`, { state: { nickname: trimmed } });
+    if (idTrimmed) {
+      sessionStorage.setItem(`kaho_identity_${pin}`, idTrimmed);
+    } else {
+      sessionStorage.removeItem(`kaho_identity_${pin}`);
+    }
+    navigate(`/play/${pin}`, { state: { nickname: trimmed, identity: idTrimmed } });
   }
 
   return (
@@ -151,6 +165,22 @@ export function JoinPage() {
                   className="w-full rounded-2xl border border-white/20 bg-slate-950/70 px-4 py-3.5 text-center text-lg font-bold text-white outline-none transition focus:border-violet-400"
                 />
               </div>
+
+              {requireIdentity && (
+                <div>
+                  <label className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-300">
+                    {t.join.identityLabel}
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={identity}
+                    onChange={(e) => setIdentity(e.target.value)}
+                    placeholder={t.join.identityPlaceholder}
+                    className="w-full rounded-2xl border border-white/20 bg-slate-950/70 px-4 py-3 text-center text-sm font-semibold text-white outline-none transition focus:border-violet-400"
+                  />
+                </div>
+              )}
 
               <button
                 type="submit"

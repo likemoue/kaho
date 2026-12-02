@@ -14,7 +14,9 @@ async function applySchema() {
       description TEXT,
       created_by TEXT NOT NULL,
       created_at INTEGER NOT NULL,
-      updated_at INTEGER NOT NULL
+      updated_at INTEGER NOT NULL,
+      settings_json TEXT,
+      visibility TEXT NOT NULL DEFAULT 'shared'
     )`),
     env.DB.prepare(`CREATE TABLE IF NOT EXISTS questions (
       id TEXT PRIMARY KEY,

@@ -1,6 +1,10 @@
 import { DurableObject } from "cloudflare:workers";
 import {
+  calculateMultiSelectScore,
   calculateQuestionScore,
+  DEFAULT_ROOM_SETTINGS,
+  isTypeAnswerMatch,
+  normalizeTextAnswer,
   type ClientMessage,
   type ErrorCode,
   type HostSyncPayload,
@@ -11,6 +15,7 @@ import {
   type QuestionDTO,
   type QuestionResultSummary,
   type RoomPhase,
+  type RoomSettings,
   type ServerMessage,
 } from "@kaho/shared";
 
@@ -22,6 +27,7 @@ interface InitRoomInput {
   hostEmail: string;
   hostSecret: string;
   maxPlayers: number;
+  settings?: RoomSettings;
   questions: QuestionDTO[];
 }
 
@@ -36,6 +42,7 @@ type PlayerRow = Record<string, SqlStorageValue> & {
   token: string;
   nickname: string;
   nickname_lower: string;
+  avatar: string;
   score: number;
   streak: number;
   correct_count: number;
@@ -47,10 +54,32 @@ type AnswerRow = Record<string, SqlStorageValue> & {
   question_index: number;
   player_id: string;
   choice_index: number;
+  answer_payload: string;
   is_correct: number;
   points_earned: number;
   answered_at: number;
 };
+
+const AVATARS = ["🦊", "🐼", "🦁", "🐸", "🦄", "🐙", "🚀", "⚡", "🎯", "🌟", "🐝", "🐧"];
+
+function randomAvatar(): string {
+  const bytes = new Uint32Array(1);
+  crypto.getRandomValues(bytes);
+  return AVATARS[bytes[0] % AVATARS.length];
+}
+
+function cryptoShuffle<T>(items: T[]): T[] {
+  const copy = [...items];
+  const bytes = new Uint32Array(copy.length);
+  crypto.getRandomValues(bytes);
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = bytes[i] % (i + 1);
+    const tmp = copy[i];
+    copy[i] = copy[j];
+    copy[j] = tmp;
+  }
+  return copy;
+}
 
 export class QuizRoom extends DurableObject<Env> {
   private lastAnswerCountBroadcast = 0;
@@ -68,6 +97,7 @@ export class QuizRoom extends DurableObject<Env> {
           token TEXT NOT NULL UNIQUE,
           nickname TEXT NOT NULL,
           nickname_lower TEXT NOT NULL UNIQUE,
+          avatar TEXT NOT NULL DEFAULT '🦊',
           score INTEGER NOT NULL DEFAULT 0,
           streak INTEGER NOT NULL DEFAULT 0,
           correct_count INTEGER NOT NULL DEFAULT 0,
@@ -78,12 +108,34 @@ export class QuizRoom extends DurableObject<Env> {
           question_index INTEGER NOT NULL,
           player_id TEXT NOT NULL,
           choice_index INTEGER NOT NULL,
+          answer_payload TEXT NOT NULL DEFAULT '',
           is_correct INTEGER NOT NULL,
           points_earned INTEGER NOT NULL,
           answered_at INTEGER NOT NULL,
           PRIMARY KEY (question_index, player_id)
         );
       `);
+      // Safe upgrades for pre-existing DO SQLite instances
+      try {
+        this.ctx.storage.sql.exec("ALTER TABLE players ADD COLUMN avatar TEXT NOT NULL DEFAULT '🦊'");
+      } catch {
+        // Column already exists
+      }
+      try {
+        this.ctx.storage.sql.exec("ALTER TABLE players ADD COLUMN device_id TEXT");
+      } catch {
+        // Column already exists
+      }
+      try {
+        this.ctx.storage.sql.exec("ALTER TABLE players ADD COLUMN identity TEXT");
+      } catch {
+        // Column already exists
+      }
+      try {
+        this.ctx.storage.sql.exec("ALTER TABLE answers ADD COLUMN answer_payload TEXT NOT NULL DEFAULT ''");
+      } catch {
+        // Column already exists
+      }
     });
 
     this.ctx.setWebSocketAutoResponse(
@@ -111,6 +163,12 @@ export class QuizRoom extends DurableObject<Env> {
     return raw ? (JSON.parse(raw) as QuestionDTO[]) : [];
   }
 
+  private getSettings(): RoomSettings {
+    const raw = this.getMeta("settings_json");
+    if (!raw) return { ...DEFAULT_ROOM_SETTINGS };
+    return { ...DEFAULT_ROOM_SETTINGS, ...(JSON.parse(raw) as Partial<RoomSettings>) };
+  }
+
   private getPhase(): RoomPhase {
     return (this.getMeta("phase") as RoomPhase | null) ?? "LOBBY";
   }
@@ -134,7 +192,6 @@ export class QuizRoom extends DurableObject<Env> {
       return { ok: false, reason: "PIN_IN_USE" };
     }
 
-    // Reset room tables cleanly if reusing an expired PIN
     this.ctx.storage.sql.exec("DELETE FROM answers");
     this.ctx.storage.sql.exec("DELETE FROM players");
     this.ctx.storage.sql.exec("DELETE FROM room_meta");
@@ -147,9 +204,11 @@ export class QuizRoom extends DurableObject<Env> {
     this.setMeta("host_email", input.hostEmail);
     this.setMeta("host_secret", input.hostSecret);
     this.setMeta("max_players", String(input.maxPlayers));
+    this.setMeta("settings_json", JSON.stringify(input.settings ?? DEFAULT_ROOM_SETTINGS));
     this.setMeta("questions_json", JSON.stringify(input.questions));
     this.setMeta("phase", "LOBBY");
     this.setMeta("question_index", "-1");
+    this.setMeta("countdown_until", "0");
     this.setMeta("question_started_at", "0");
     this.setMeta("question_ends_at", "0");
     this.setMeta("last_result_json", "");
@@ -164,6 +223,8 @@ export class QuizRoom extends DurableObject<Env> {
     phase: RoomPhase | null;
     playerCount: number;
     maxPlayers: number;
+    requireIdentity: boolean;
+    singleDeviceLock: boolean;
   }> {
     if (!this.isInitialized()) {
       return {
@@ -173,12 +234,15 @@ export class QuizRoom extends DurableObject<Env> {
         phase: null,
         playerCount: 0,
         maxPlayers: 350,
+        requireIdentity: false,
+        singleDeviceLock: false,
       };
     }
 
     const countRow = this.ctx.storage.sql
       .exec<{ cnt: number }>("SELECT COUNT(*) AS cnt FROM players")
       .one();
+    const settings = this.getSettings();
 
     return {
       exists: true,
@@ -187,6 +251,8 @@ export class QuizRoom extends DurableObject<Env> {
       phase: this.getPhase(),
       playerCount: Number(countRow.cnt),
       maxPlayers: this.getMaxPlayers(),
+      requireIdentity: settings.requireIdentity,
+      singleDeviceLock: settings.singleDeviceLock,
     };
   }
 
@@ -269,8 +335,29 @@ export class QuizRoom extends DurableObject<Env> {
   }
 
   async alarm(): Promise<void> {
-    if (this.getPhase() === "QUESTION_ACTIVE") {
+    const phase = this.getPhase();
+    const qIndex = this.getQuestionIndex();
+    const questions = this.getQuestions();
+    const settings = this.getSettings();
+
+    if (phase === "COUNTDOWN") {
+      await this.activateQuestion(qIndex);
+    } else if (phase === "QUESTION_ACTIVE") {
       await this.concludeCurrentQuestion();
+    } else if (phase === "QUESTION_RESULT" && settings.autoPlaySec > 0) {
+      if (qIndex + 1 >= questions.length) {
+        await this.enterFinalPodium();
+      } else {
+        this.setMeta("phase", "LEADERBOARD");
+        await this.ctx.storage.setAlarm(Date.now() + settings.autoPlaySec * 1000);
+        this.broadcastAllSync();
+      }
+    } else if (phase === "LEADERBOARD" && settings.autoPlaySec > 0) {
+      if (qIndex + 1 >= questions.length) {
+        await this.enterFinalPodium();
+      } else {
+        await this.startQuestion(qIndex + 1);
+      }
     }
   }
 
@@ -297,11 +384,35 @@ export class QuizRoom extends DurableObject<Env> {
     }
 
     switch (msg.type) {
+      case "HOST_UPDATE_SETTINGS": {
+        if (this.getPhase() !== "LOBBY") {
+          this.sendError(ws, "INVALID_STATE");
+          return;
+        }
+        const merged: RoomSettings = { ...this.getSettings(), ...msg.settings };
+        merged.autoPlaySec = Math.max(0, Math.min(30, Number(merged.autoPlaySec || 0)));
+        this.setMeta("settings_json", JSON.stringify(merged));
+        this.broadcastAllSync();
+        break;
+      }
       case "HOST_START_GAME": {
         if (this.getPhase() !== "LOBBY") {
           this.sendError(ws, "INVALID_STATE");
           return;
         }
+        const settings = this.getSettings();
+        let questions = this.getQuestions();
+        if (settings.shuffleQuestions && questions.length > 1) {
+          questions = cryptoShuffle(questions);
+        }
+        if (settings.shuffleOptions) {
+          questions = questions.map((q) =>
+            q.type === "multiple_choice" || q.type === "multi_select" || q.type === "poll"
+              ? { ...q, options: cryptoShuffle(q.options) }
+              : q,
+          );
+        }
+        this.setMeta("questions_json", JSON.stringify(questions));
         await this.startQuestion(0);
         break;
       }
@@ -318,15 +429,21 @@ export class QuizRoom extends DurableObject<Env> {
         const phase = this.getPhase();
         const qIndex = this.getQuestionIndex();
         const questions = this.getQuestions();
+        const settings = this.getSettings();
 
         if (phase === "QUESTION_RESULT") {
+          await this.ctx.storage.deleteAlarm();
           if (qIndex + 1 >= questions.length) {
             await this.enterFinalPodium();
           } else {
             this.setMeta("phase", "LEADERBOARD");
+            if (settings.autoPlaySec > 0) {
+              await this.ctx.storage.setAlarm(Date.now() + settings.autoPlaySec * 1000);
+            }
             this.broadcastAllSync();
           }
         } else if (phase === "LEADERBOARD") {
+          await this.ctx.storage.deleteAlarm();
           if (qIndex + 1 >= questions.length) {
             await this.enterFinalPodium();
           } else {
@@ -379,7 +496,6 @@ export class QuizRoom extends DurableObject<Env> {
     }
 
     if (msg.type === "PLAYER_JOIN") {
-      // Allow seamless reconnect if client sends an existing playerToken
       if (msg.playerToken) {
         const existing = this.findPlayerByToken(msg.playerToken);
         if (existing) {
@@ -420,17 +536,46 @@ export class QuizRoom extends DurableObject<Env> {
         return;
       }
 
+      const settings = this.getSettings();
+      const identity = (msg.identity ?? "").trim();
+      if (settings.requireIdentity) {
+        const validEmail =
+          identity.includes("@") &&
+          /@(ismart\.edu\.vn|ism\.io\.vn|gmail\.com)$/i.test(identity);
+        const validStaffCode = !identity.includes("@") && identity.length >= 2;
+        if (!validEmail && !validStaffCode) {
+          this.sendError(ws, "IDENTITY_REQUIRED");
+          return;
+        }
+      }
+
+      const deviceId = (msg.deviceId ?? "").trim() || null;
+      if (settings.singleDeviceLock && deviceId) {
+        const dupDevice = this.ctx.storage.sql
+          .exec<{ id: string }>("SELECT id FROM players WHERE device_id = ?", deviceId)
+          .toArray();
+        if (dupDevice.length > 0) {
+          this.sendError(ws, "DEVICE_ALREADY_JOINED");
+          return;
+        }
+      }
+
       const playerId = crypto.randomUUID();
       const playerToken = crypto.randomUUID();
+      const avatar = randomAvatar();
       const now = Date.now();
+      const displayLabel = identity ? `${nickname} (${identity})` : nickname;
 
       this.ctx.storage.sql.exec(
-        `INSERT INTO players (id, token, nickname, nickname_lower, score, streak, correct_count, connected, joined_at)
-         VALUES (?, ?, ?, ?, 0, 0, 0, 1, ?)`,
+        `INSERT INTO players (id, token, nickname, nickname_lower, avatar, device_id, identity, score, streak, correct_count, connected, joined_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, 0, 1, ?)`,
         playerId,
         playerToken,
-        nickname,
+        displayLabel,
         nicknameLower,
+        avatar,
+        deviceId,
+        identity || null,
         now,
       );
 
@@ -445,7 +590,7 @@ export class QuizRoom extends DurableObject<Env> {
       const playerCount = this.getPlayerCount();
       this.broadcastToHosts({
         type: "PLAYER_JOINED",
-        player: { id: playerId, nickname, score: 0, streak: 0, connected: true },
+        player: { id: playerId, nickname: displayLabel, avatar, score: 0, streak: 0, connected: true },
         playerCount,
       });
       return;
@@ -479,7 +624,7 @@ export class QuizRoom extends DurableObject<Env> {
 
       const questions = this.getQuestions();
       const q = questions[currentIdx];
-      if (!q || msg.choiceIndex < 0 || msg.choiceIndex >= q.options.length) {
+      if (!q) {
         this.sendError(ws, "BAD_REQUEST");
         return;
       }
@@ -502,40 +647,122 @@ export class QuizRoom extends DurableObject<Env> {
         return;
       }
 
-      const isCorrect = Boolean(q.options[msg.choiceIndex]?.isCorrect);
-      const scoreResult = calculateQuestionScore({
-        isCorrect,
-        elapsedMs: now - startedAt,
-        timeLimitSec: q.timeLimitSec,
-        pointsMultiplier: q.pointsMultiplier,
-        previousStreak: playerRow.streak,
-      });
+      let storedChoiceIdx = -1;
+      let answerPayload = "";
+      let isCorrect = false;
+      let pointsEarned = 0;
+      let newStreak = playerRow.streak;
+      let isNeutral = false;
+
+      if (q.type === "word_cloud") {
+        const text = (msg.textAnswer ?? "").trim().slice(0, 30);
+        if (!text) {
+          this.sendError(ws, "BAD_REQUEST");
+          return;
+        }
+        isNeutral = true;
+        answerPayload = JSON.stringify({ textAnswer: text });
+      } else if (q.type === "type_answer") {
+        const text = (msg.textAnswer ?? "").trim().slice(0, 100);
+        if (!text) {
+          this.sendError(ws, "BAD_REQUEST");
+          return;
+        }
+        isCorrect = isTypeAnswerMatch(
+          text,
+          q.options.map((o) => o.text),
+        );
+        const res = calculateQuestionScore({
+          isCorrect,
+          elapsedMs: now - startedAt,
+          timeLimitSec: q.timeLimitSec,
+          pointsMultiplier: q.pointsMultiplier,
+          previousStreak: playerRow.streak,
+        });
+        pointsEarned = res.pointsEarned;
+        newStreak = res.newStreak;
+        answerPayload = JSON.stringify({ textAnswer: text });
+      } else if (q.type === "multi_select") {
+        const selected = Array.from(new Set(msg.choiceIndices ?? [])).filter(
+          (idx) => idx >= 0 && idx < q.options.length,
+        );
+        if (selected.length === 0) {
+          this.sendError(ws, "BAD_REQUEST");
+          return;
+        }
+        const correctIndices = q.options
+          .map((o, idx) => (o.isCorrect ? idx : -1))
+          .filter((idx) => idx >= 0);
+        const res = calculateMultiSelectScore({
+          selectedIndices: selected,
+          correctIndices,
+          elapsedMs: now - startedAt,
+          timeLimitSec: q.timeLimitSec,
+          pointsMultiplier: q.pointsMultiplier,
+          previousStreak: playerRow.streak,
+        });
+        pointsEarned = res.pointsEarned;
+        newStreak = res.newStreak;
+        isCorrect = pointsEarned > 0;
+        storedChoiceIdx = selected[0];
+        answerPayload = JSON.stringify({ choiceIndices: selected });
+      } else if (q.type === "poll") {
+        const idx = msg.choiceIndex ?? -1;
+        if (idx < 0 || idx >= q.options.length) {
+          this.sendError(ws, "BAD_REQUEST");
+          return;
+        }
+        isNeutral = true;
+        storedChoiceIdx = idx;
+        answerPayload = JSON.stringify({ choiceIndex: idx });
+      } else {
+        const idx = msg.choiceIndex ?? -1;
+        if (idx < 0 || idx >= q.options.length) {
+          this.sendError(ws, "BAD_REQUEST");
+          return;
+        }
+        storedChoiceIdx = idx;
+        isCorrect = Boolean(q.options[idx]?.isCorrect);
+        const res = calculateQuestionScore({
+          isCorrect,
+          elapsedMs: now - startedAt,
+          timeLimitSec: q.timeLimitSec,
+          pointsMultiplier: q.pointsMultiplier,
+          previousStreak: playerRow.streak,
+        });
+        pointsEarned = res.pointsEarned;
+        newStreak = res.newStreak;
+        answerPayload = JSON.stringify({ choiceIndex: idx });
+      }
 
       this.ctx.storage.sql.exec(
-        `INSERT INTO answers (question_index, player_id, choice_index, is_correct, points_earned, answered_at)
-         VALUES (?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO answers (question_index, player_id, choice_index, answer_payload, is_correct, points_earned, answered_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
         currentIdx,
         playerId,
-        msg.choiceIndex,
+        storedChoiceIdx,
+        answerPayload,
         isCorrect ? 1 : 0,
-        scoreResult.pointsEarned,
+        pointsEarned,
         now,
       );
 
-      this.ctx.storage.sql.exec(
-        `UPDATE players
-         SET score = score + ?, streak = ?, correct_count = correct_count + ?
-         WHERE id = ?`,
-        scoreResult.pointsEarned,
-        scoreResult.newStreak,
-        isCorrect ? 1 : 0,
-        playerId,
-      );
+      if (!isNeutral) {
+        this.ctx.storage.sql.exec(
+          `UPDATE players
+           SET score = score + ?, streak = ?, correct_count = correct_count + ?
+           WHERE id = ?`,
+          pointsEarned,
+          newStreak,
+          isCorrect ? 1 : 0,
+          playerId,
+        );
+      }
 
       this.sendMessage(ws, {
         type: "ANSWER_ACK",
         questionIndex: currentIdx,
-        choiceIndex: msg.choiceIndex,
+        choiceIndex: storedChoiceIdx,
       });
 
       const answerCount = this.getAnswerCount(currentIdx);
@@ -565,6 +792,28 @@ export class QuizRoom extends DurableObject<Env> {
 
   private async startQuestion(index: number): Promise<void> {
     const questions = this.getQuestions();
+    if (!questions[index]) {
+      await this.enterFinalPodium();
+      return;
+    }
+
+    const settings = this.getSettings();
+    if (settings.countdown321) {
+      const countdownUntil = Date.now() + 3000;
+      this.setMeta("phase", "COUNTDOWN");
+      this.setMeta("question_index", String(index));
+      this.setMeta("countdown_until", String(countdownUntil));
+      this.setMeta("last_result_json", "");
+      await this.ctx.storage.setAlarm(countdownUntil);
+      this.broadcastAllSync();
+      return;
+    }
+
+    await this.activateQuestion(index);
+  }
+
+  private async activateQuestion(index: number): Promise<void> {
+    const questions = this.getQuestions();
     const q = questions[index];
     if (!q) {
       await this.enterFinalPodium();
@@ -576,6 +825,7 @@ export class QuizRoom extends DurableObject<Env> {
 
     this.setMeta("phase", "QUESTION_ACTIVE");
     this.setMeta("question_index", String(index));
+    this.setMeta("countdown_until", "0");
     this.setMeta("question_started_at", String(now));
     this.setMeta("question_ends_at", String(endsAt));
     this.setMeta("last_result_json", "");
@@ -591,51 +841,110 @@ export class QuizRoom extends DurableObject<Env> {
     const q = questions[index];
     if (!q) return;
 
-    // Reset streak to 0 for connected or disconnected players who did not answer this question
-    this.ctx.storage.sql.exec(
-      `UPDATE players SET streak = 0
-       WHERE id NOT IN (SELECT player_id FROM answers WHERE question_index = ?)`,
-      index,
-    );
-
-    const distribution = new Array<number>(q.options.length).fill(0);
-    const ansRows = this.ctx.storage.sql
-      .exec<{ choice_index: number; cnt: number }>(
-        "SELECT choice_index, COUNT(*) AS cnt FROM answers WHERE question_index = ? GROUP BY choice_index",
+    const isNeutralType = q.type === "poll" || q.type === "word_cloud";
+    if (!isNeutralType) {
+      this.ctx.storage.sql.exec(
+        `UPDATE players SET streak = 0
+         WHERE id NOT IN (SELECT player_id FROM answers WHERE question_index = ?)`,
         index,
-      )
-      .toArray();
-
-    let totalAnswers = 0;
-    for (const r of ansRows) {
-      if (r.choice_index >= 0 && r.choice_index < distribution.length) {
-        distribution[r.choice_index] = Number(r.cnt);
-      }
-      totalAnswers += Number(r.cnt);
+      );
     }
 
-    const correctIndices = q.options
-      .map((opt, idx) => (opt.isCorrect ? idx : -1))
-      .filter((idx) => idx >= 0);
+    const ansRows = this.ctx.storage.sql
+      .exec<AnswerRow>("SELECT * FROM answers WHERE question_index = ?", index)
+      .toArray();
+
+    const distribution = new Array<number>(q.options.length).fill(0);
+    const wordCounts = new Map<string, { display: string; count: number }>();
+
+    for (const row of ansRows) {
+      const payload = row.answer_payload
+        ? (JSON.parse(row.answer_payload) as {
+            choiceIndex?: number;
+            choiceIndices?: number[];
+            textAnswer?: string;
+          })
+        : { choiceIndex: row.choice_index };
+
+      if (q.type === "word_cloud" && payload.textAnswer) {
+        const norm = normalizeTextAnswer(payload.textAnswer);
+        const existing = wordCounts.get(norm);
+        if (existing) {
+          existing.count += 1;
+        } else {
+          wordCounts.set(norm, { display: payload.textAnswer.trim(), count: 1 });
+        }
+      } else if (q.type === "multi_select" && Array.isArray(payload.choiceIndices)) {
+        for (const cIdx of payload.choiceIndices) {
+          if (cIdx >= 0 && cIdx < distribution.length) distribution[cIdx] += 1;
+        }
+      } else if (typeof payload.choiceIndex === "number" && payload.choiceIndex >= 0 && payload.choiceIndex < distribution.length) {
+        distribution[payload.choiceIndex] += 1;
+      }
+    }
+
+    const correctIndices =
+      q.type === "poll" || q.type === "word_cloud" || q.type === "type_answer"
+        ? []
+        : q.options.map((opt, idx) => (opt.isCorrect ? idx : -1)).filter((idx) => idx >= 0);
+
+    const acceptedTexts =
+      q.type === "type_answer" ? q.options.map((o) => o.text) : undefined;
+
+    const wordCloud =
+      q.type === "word_cloud"
+        ? [...wordCounts.values()]
+            .sort((a, b) => b.count - a.count)
+            .slice(0, 40)
+            .map((w) => ({ word: w.display, count: w.count }))
+        : undefined;
 
     const top5 = this.getLeaderboard(5);
     const summary: QuestionResultSummary = {
       questionIndex: index,
+      questionType: q.type,
       correctIndices,
+      acceptedTexts,
       distribution,
-      totalAnswers,
+      wordCloud,
+      totalAnswers: ansRows.length,
       top5,
     };
 
     this.setMeta("phase", "QUESTION_RESULT");
     this.setMeta("last_result_json", JSON.stringify(summary));
+
+    const settings = this.getSettings();
+    if (settings.autoPlaySec > 0) {
+      await this.ctx.storage.setAlarm(Date.now() + settings.autoPlaySec * 1000);
+    }
+
     this.broadcastAllSync();
   }
 
   private async enterFinalPodium(): Promise<void> {
+    await this.ctx.storage.deleteAlarm();
     this.setMeta("phase", "PODIUM_FINAL");
     await this.persistResultsToD1();
     this.broadcastAllSync();
+  }
+
+  private formatAnswerTextForReport(q: QuestionDTO | undefined, row: AnswerRow): string {
+    if (!q) return String(row.choice_index);
+    const payload = row.answer_payload
+      ? (JSON.parse(row.answer_payload) as {
+          choiceIndex?: number;
+          choiceIndices?: number[];
+          textAnswer?: string;
+        })
+      : { choiceIndex: row.choice_index };
+
+    if (payload.textAnswer) return payload.textAnswer;
+    if (Array.isArray(payload.choiceIndices)) {
+      return payload.choiceIndices.map((idx) => q.options[idx]?.text ?? String(idx)).join("; ");
+    }
+    const idx = payload.choiceIndex ?? row.choice_index;
+    return q.options[idx]?.text ?? String(idx);
   }
 
   private async persistResultsToD1(): Promise<void> {
@@ -645,10 +954,14 @@ export class QuizRoom extends DurableObject<Env> {
     const allPlayers = this.ctx.storage.sql
       .exec<PlayerRow>("SELECT * FROM players ORDER BY score DESC, joined_at ASC")
       .toArray();
+    const allAnswers = this.ctx.storage.sql
+      .exec<AnswerRow>("SELECT * FROM answers ORDER BY question_index ASC")
+      .toArray();
+    const questions = this.getQuestions();
 
     const now = Date.now();
     try {
-      const statements = [
+      const statements: D1PreparedStatement[] = [
         this.env.DB.prepare(
           `UPDATE game_sessions SET status = 'finished', player_count = ?, ended_at = ? WHERE id = ?`,
         ).bind(allPlayers.length, now, sessionId),
@@ -662,8 +975,32 @@ export class QuizRoom extends DurableObject<Env> {
                correct_count = excluded.correct_count`,
           ).bind(sessionId, p.id, p.nickname, p.score, idx + 1, p.correct_count),
         ),
+        ...allAnswers.map((a) => {
+          const q = questions[a.question_index];
+          const answerText = this.formatAnswerTextForReport(q, a);
+          return this.env.DB.prepare(
+            `INSERT INTO session_answers (session_id, player_id, question_index, prompt, answer_text, is_correct, points_earned)
+             VALUES (?, ?, ?, ?, ?, ?, ?)
+             ON CONFLICT(session_id, player_id, question_index) DO UPDATE SET
+               answer_text = excluded.answer_text,
+               is_correct = excluded.is_correct,
+               points_earned = excluded.points_earned`,
+          ).bind(
+            sessionId,
+            a.player_id,
+            a.question_index,
+            q?.prompt ?? `Question ${a.question_index + 1}`,
+            answerText,
+            a.is_correct,
+            a.points_earned,
+          );
+        }),
       ];
-      await this.env.DB.batch(statements);
+
+      const CHUNK_SIZE = 100;
+      for (let i = 0; i < statements.length; i += CHUNK_SIZE) {
+        await this.env.DB.batch(statements.slice(i, i + CHUNK_SIZE));
+      }
     } catch (err) {
       console.error(
         JSON.stringify({
@@ -717,7 +1054,7 @@ export class QuizRoom extends DurableObject<Env> {
   private getLeaderboard(limit: number): LeaderboardEntry[] {
     const rows = this.ctx.storage.sql
       .exec<PlayerRow>(
-        "SELECT id, nickname, score, streak FROM players ORDER BY score DESC, joined_at ASC LIMIT ?",
+        "SELECT id, nickname, avatar, score, streak FROM players ORDER BY score DESC, joined_at ASC LIMIT ?",
         limit,
       )
       .toArray();
@@ -725,6 +1062,7 @@ export class QuizRoom extends DurableObject<Env> {
     return rows.map((r, idx) => ({
       playerId: r.id,
       nickname: r.nickname,
+      avatar: r.avatar,
       score: r.score,
       streak: r.streak,
       rank: idx + 1,
@@ -751,7 +1089,7 @@ export class QuizRoom extends DurableObject<Env> {
       type: q.type,
       prompt: q.prompt,
       imageUrl: q.imageUrl,
-      options: q.options.map((o) => o.text),
+      options: q.type === "type_answer" || q.type === "word_cloud" ? [] : q.options.map((o) => o.text),
       timeLimitSec: q.timeLimitSec,
       pointsMultiplier: q.pointsMultiplier,
       startedAt: Number(this.getMeta("question_started_at") ?? 0),
@@ -768,6 +1106,7 @@ export class QuizRoom extends DurableObject<Env> {
       .map<PlayerPublicInfo>((p) => ({
         id: p.id,
         nickname: p.nickname,
+        avatar: p.avatar,
         score: p.score,
         streak: p.streak,
         connected: p.connected === 1,
@@ -784,6 +1123,8 @@ export class QuizRoom extends DurableObject<Env> {
       pin: this.getMeta("pin") ?? "",
       quizTitle: this.getMeta("quiz_title") ?? "",
       phase,
+      settings: this.getSettings(),
+      countdownUntil: Number(this.getMeta("countdown_until") ?? 0),
       maxPlayers: this.getMaxPlayers(),
       playerCount: players.length,
       players,
@@ -798,6 +1139,7 @@ export class QuizRoom extends DurableObject<Env> {
   private buildPlayerSync(playerId: string, includeToken = false): PlayerSyncPayload {
     const phase = this.getPhase();
     const idx = this.getQuestionIndex();
+    const settings = this.getSettings();
     const player = this.findPlayerById(playerId);
 
     const ansRows =
@@ -817,22 +1159,48 @@ export class QuizRoom extends DurableObject<Env> {
       ? (JSON.parse(lastResultRaw) as QuestionResultSummary)
       : null;
 
+    let chosenIndices: number[] | undefined;
+    let submittedText: string | null = null;
+    if (ans?.answer_payload) {
+      const parsed = JSON.parse(ans.answer_payload) as {
+        choiceIndices?: number[];
+        textAnswer?: string;
+      };
+      chosenIndices = parsed.choiceIndices;
+      submittedText = parsed.textAnswer ?? null;
+    }
+
+    const isNeutral =
+      lastResult?.questionType === "poll" || lastResult?.questionType === "word_cloud";
+
     const lastQuestionOutcome =
       (phase === "QUESTION_RESULT" || phase === "LEADERBOARD") && lastResult
         ? {
             questionIndex: lastResult.questionIndex,
             isCorrect: ans?.is_correct === 1,
+            isNeutral,
             pointsEarned: ans?.points_earned ?? 0,
             correctIndices: lastResult.correctIndices,
+            acceptedTexts: lastResult.acceptedTexts,
             chosenIndex: ans ? ans.choice_index : null,
+            chosenIndices,
+            submittedText,
           }
         : null;
+
+    const activeQ = phase === "QUESTION_ACTIVE" ? this.buildPublicQuestion() : null;
+    const sanitizedQuestion =
+      activeQ && !settings.showQuestionOnPlayer
+        ? { ...activeQ, prompt: "", imageUrl: null }
+        : activeQ;
 
     return {
       role: "player",
       pin: this.getMeta("pin") ?? "",
       quizTitle: this.getMeta("quiz_title") ?? "",
       phase,
+      settings,
+      countdownUntil: Number(this.getMeta("countdown_until") ?? 0),
       playerId: player?.id ?? null,
       playerToken: includeToken ? player?.token : undefined,
       nickname: player?.nickname ?? null,
@@ -840,7 +1208,7 @@ export class QuizRoom extends DurableObject<Env> {
       streak: player?.streak ?? 0,
       rank: player ? this.getPlayerRank(player.id) : null,
       playerCount: this.getPlayerCount(),
-      currentQuestion: phase === "QUESTION_ACTIVE" ? this.buildPublicQuestion() : null,
+      currentQuestion: sanitizedQuestion,
       hasAnsweredCurrent: Boolean(ans),
       lastQuestionOutcome,
       top5:
@@ -861,7 +1229,7 @@ export class QuizRoom extends DurableObject<Env> {
         try {
           hostWs.send(encoded);
         } catch {
-          // Ignore broken sockets; webSocketClose handles cleanup
+          // Ignore broken sockets
         }
       }
     }

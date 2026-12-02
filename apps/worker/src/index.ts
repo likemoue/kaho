@@ -2,6 +2,8 @@ import { Hono } from "hono";
 import { QuizRoom } from "./do/QuizRoom.js";
 import { requireCloudflareAccess, type AuthVariables } from "./middleware/accessAuth.js";
 import { adminRoutes } from "./routes/admin.js";
+import { adminAssignmentRoutes, publicAssignmentRoutes } from "./routes/assignments.js";
+import { adminMediaRoutes, publicMediaRoutes } from "./routes/media.js";
 import { hostRoomRoutes, publicRoomRoutes } from "./routes/rooms.js";
 
 export { QuizRoom };
@@ -49,9 +51,13 @@ app.use("/admin/*", requireCloudflareAccess);
 app.use("/host", requireCloudflareAccess);
 app.use("/host/*", requireCloudflareAccess);
 
+app.route("/api/admin/media", adminMediaRoutes);
+app.route("/api/admin/assignments", adminAssignmentRoutes);
 app.route("/api/admin", adminRoutes);
 app.route("/api/host", hostRoomRoutes);
 app.route("/api/rooms", publicRoomRoutes);
+app.route("/api/media", publicMediaRoutes);
+app.route("/api/assign", publicAssignmentRoutes);
 
 app.all("*", async (c) => {
   if (c.env.ASSETS) {

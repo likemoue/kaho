@@ -43,3 +43,52 @@ export function calculateQuestionScore(input: ScoreCalculationInput): ScoreCalcu
     newStreak,
   };
 }
+
+export function normalizeTextAnswer(raw: string): string {
+  return raw.trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+export function isTypeAnswerMatch(rawInput: string, acceptedAnswers: string[]): boolean {
+  const normalized = normalizeTextAnswer(rawInput);
+  if (!normalized) return false;
+  return acceptedAnswers.some((ans) => normalizeTextAnswer(ans) === normalized);
+}
+
+export function calculateMultiSelectScore(input: {
+  selectedIndices: number[];
+  correctIndices: number[];
+  elapsedMs: number;
+  timeLimitSec: number;
+  pointsMultiplier: 1 | 2;
+  previousStreak: number;
+}): ScoreCalculationResult {
+  const uniqueSelected = Array.from(new Set(input.selectedIndices));
+  const correctSet = new Set(input.correctIndices);
+  if (uniqueSelected.length === 0 || correctSet.size === 0) {
+    return { pointsEarned: 0, basePoints: 0, streakBonus: 0, newStreak: 0 };
+  }
+
+  const hasAnyWrong = uniqueSelected.some((idx) => !correctSet.has(idx));
+  if (hasAnyWrong) {
+    return { pointsEarned: 0, basePoints: 0, streakBonus: 0, newStreak: 0 };
+  }
+
+  const ratio = uniqueSelected.length / correctSet.size;
+  const full = calculateQuestionScore({
+    isCorrect: true,
+    elapsedMs: input.elapsedMs,
+    timeLimitSec: input.timeLimitSec,
+    pointsMultiplier: input.pointsMultiplier,
+    previousStreak: input.previousStreak,
+  });
+
+  const basePoints = Math.round(full.basePoints * ratio);
+  const fullMatch = uniqueSelected.length === correctSet.size;
+  const streakBonus = fullMatch ? full.streakBonus : 0;
+  return {
+    pointsEarned: basePoints + streakBonus,
+    basePoints,
+    streakBonus,
+    newStreak: fullMatch ? full.newStreak : input.previousStreak,
+  };
+}

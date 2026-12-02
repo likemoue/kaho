@@ -1,11 +1,17 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
+  ArrowDown,
+  ArrowUp,
   CheckCircle2,
+  Copy,
   Download,
   FileSpreadsheet,
+  ImagePlus,
+  Lock,
   Play,
   Plus,
+  Radio,
   Sparkles,
   Trash2,
   Edit3,
@@ -21,6 +27,12 @@ import {
 } from "@kaho/shared";
 import { useI18n } from "../i18n/I18nContext";
 import { Navbar } from "../components/Navbar";
+import { compressAndUploadImage } from "../lib/imageCompress";
+import {
+  downloadSampleExcel,
+  downloadSessionExcelReport,
+  parseSpreadsheetFile,
+} from "../lib/excel";
 
 interface SessionSummary {
   id: string;
@@ -32,6 +44,26 @@ interface SessionSummary {
   player_count: number;
   started_at: number;
   ended_at: number | null;
+}
+
+interface ActiveRoomSummary {
+  sessionId: string;
+  pin: string;
+  quizTitle: string;
+  hostEmail: string;
+  phase: string;
+  playerCount: number;
+  startedAt: number;
+}
+
+interface AssignmentSummary {
+  id: string;
+  code: string;
+  quiz_id: string;
+  quiz_title: string;
+  opens_at: number;
+  closes_at: number;
+  attempt_count: number;
 }
 
 const DEFAULT_OPTIONS: QuestionOption[] = [
@@ -50,13 +82,18 @@ export function AdminPage() {
   const [quizzes, setQuizzes] = useState<QuizDTO[]>([]);
   const [selectedQuiz, setSelectedQuiz] = useState<QuizDTO | null>(null);
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
+  const [activeRooms, setActiveRooms] = useState<ActiveRoomSummary[]>([]);
+  const [assignments, setAssignments] = useState<AssignmentSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [banner, setBanner] = useState<string | null>(null);
+  const [uploadingImg, setUploadingImg] = useState(false);
 
   // Create quiz state
   const [showNewQuiz, setShowNewQuiz] = useState(false);
   const [newTitle, setNewTitle] = useState("");
   const [newDesc, setNewDesc] = useState("");
+  const [newVisibility, setNewVisibility] = useState<"shared" | "private">("shared");
+  const [quizFilter, setQuizFilter] = useState<"all" | "mine">("all");
 
   // Question editor state
   const [editingQuestion, setEditingQuestion] = useState<QuestionDTO | null>(null);
@@ -72,7 +109,7 @@ export function AdminPage() {
   const [showImport, setShowImport] = useState(false);
   const [csvText, setCsvText] = useState("");
 
-  async function loadDashboard() {
+  async function loadDashboard(filterOverride = quizFilter) {
     setLoading(true);
     try {
       const meRes = await fetch("/api/admin/me");
@@ -84,14 +121,24 @@ export function AdminPage() {
       const meData = (await meRes.json()) as { email: string };
       setEmail(meData.email);
 
-      const [qRes, sRes] = await Promise.all([
-        fetch("/api/admin/quizzes"),
+      const [qRes, sRes, aRes, asRes] = await Promise.all([
+        fetch(`/api/admin/quizzes?filter=${filterOverride}`),
         fetch("/api/admin/sessions"),
+        fetch("/api/host/rooms/active"),
+        fetch("/api/admin/assignments"),
       ]);
       const qData = (await qRes.json()) as { quizzes: QuizDTO[] };
       const sData = (await sRes.json()) as { sessions: SessionSummary[] };
+      const aData = aRes.ok
+        ? ((await aRes.json()) as { activeRooms: ActiveRoomSummary[] })
+        : { activeRooms: [] };
+      const asData = asRes.ok
+        ? ((await asRes.json()) as { assignments: AssignmentSummary[] })
+        : { assignments: [] };
       setQuizzes(qData.quizzes || []);
       setSessions(sData.sessions || []);
+      setActiveRooms(aData.activeRooms || []);
+      setAssignments(asData.assignments || []);
     } catch {
       setAuthError(t.common.statusError);
     } finally {
@@ -117,16 +164,45 @@ export function AdminPage() {
     const res = await fetch("/api/admin/quizzes", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ title: newTitle.trim(), description: newDesc.trim() }),
+      body: JSON.stringify({
+        title: newTitle.trim(),
+        description: newDesc.trim(),
+        visibility: newVisibility,
+      }),
     });
     if (res.ok) {
       const data = (await res.json()) as { quiz: QuizDTO };
       setNewTitle("");
       setNewDesc("");
+      setNewVisibility("shared");
       setShowNewQuiz(false);
       await loadDashboard();
       await loadQuizDetail(data.quiz.id);
     }
+  }
+
+  async function handleDuplicateQuiz(quizId: string) {
+    const res = await fetch(`/api/admin/quizzes/${quizId}/duplicate`, { method: "POST" });
+    if (res.ok) {
+      const data = (await res.json()) as { id: string };
+      await loadDashboard();
+      await loadQuizDetail(data.id);
+    }
+  }
+
+  async function handleMoveQuestion(index: number, delta: -1 | 1) {
+    if (!selectedQuiz?.questions) return;
+    const target = index + delta;
+    if (target < 0 || target >= selectedQuiz.questions.length) return;
+    const reordered = [...selectedQuiz.questions];
+    const [moved] = reordered.splice(index, 1);
+    reordered.splice(target, 0, moved);
+    setSelectedQuiz({ ...selectedQuiz, questions: reordered });
+    await fetch(`/api/admin/quizzes/${selectedQuiz.id}/reorder`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ questionIds: reordered.map((q) => q.id) }),
+    });
   }
 
   async function handleCreateSampleQuiz() {
@@ -187,6 +263,13 @@ export function AdminPage() {
         { text: locale === "vi" ? "Đúng" : "True", isCorrect: true },
         { text: locale === "vi" ? "Sai" : "False", isCorrect: false },
       ]);
+    } else if (nextType === "word_cloud") {
+      setQOptions([]);
+    } else if (nextType === "type_answer") {
+      setQOptions([
+        { text: "", isCorrect: true },
+        { text: "", isCorrect: true },
+      ]);
     } else {
       setQOptions(DEFAULT_OPTIONS.map((o) => ({ ...o })));
     }
@@ -196,13 +279,23 @@ export function AdminPage() {
     e.preventDefault();
     if (!selectedQuiz) return;
 
+    const filteredOpts = qOptions
+      .filter((o) => o.text.trim().length > 0)
+      .map((o) =>
+        qType === "type_answer"
+          ? { text: o.text.trim(), isCorrect: true }
+          : qType === "poll"
+            ? { text: o.text.trim(), isCorrect: false }
+            : { text: o.text.trim(), isCorrect: o.isCorrect },
+      );
+
     const payload = {
       type: qType,
       prompt: qPrompt.trim(),
       imageUrl: qImageUrl.trim() || null,
       timeLimitSec: qTimeLimit,
-      pointsMultiplier: qMultiplier,
-      options: qOptions.filter((o) => o.text.trim().length > 0),
+      pointsMultiplier: qType === "poll" || qType === "word_cloud" ? 1 : qMultiplier,
+      options: qType === "word_cloud" ? [] : filteredOpts,
     };
 
     const url = editingQuestion
@@ -266,6 +359,63 @@ export function AdminPage() {
     URL.revokeObjectURL(url);
   }
 
+  async function handleImageBlobUpload(blob: Blob) {
+    setUploadingImg(true);
+    try {
+      const url = await compressAndUploadImage(blob);
+      setQImageUrl(url);
+    } catch (err) {
+      setBanner(err instanceof Error ? err.message : t.errors.BAD_REQUEST);
+    } finally {
+      setUploadingImg(false);
+    }
+  }
+
+  async function handleSpreadsheetUpload(file: File) {
+    if (!selectedQuiz) return;
+    try {
+      const parsed = await parseSpreadsheetFile(file);
+      const res = await fetch(`/api/admin/quizzes/${selectedQuiz.id}/import`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ questions: parsed }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { importedCount: number };
+        setBanner(tf(t.admin.importSuccess, { count: data.importedCount }));
+        setShowImport(false);
+        setCsvText("");
+        await loadQuizDetail(selectedQuiz.id);
+        await loadDashboard();
+      } else {
+        const err = (await res.json().catch(() => ({}))) as { message?: string };
+        setBanner(err.message || t.errors.BAD_REQUEST);
+      }
+    } catch (err) {
+      setBanner(err instanceof Error ? err.message : t.errors.BAD_REQUEST);
+    }
+  }
+
+  async function handleCreateAssignment(quizId: string) {
+    const now = Date.now();
+    const res = await fetch("/api/admin/assignments", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        quizId,
+        opensAt: now,
+        closesAt: now + 7 * 24 * 3600 * 1000,
+      }),
+    });
+    if (res.ok) {
+      const data = (await res.json()) as { assignment: { code: string } };
+      const link = `${window.location.origin}/assign/${data.assignment.code}`;
+      navigator.clipboard?.writeText(link);
+      setBanner(`${t.admin.assignmentCreated} ${link}`);
+      await loadDashboard();
+    }
+  }
+
   async function handleHostQuiz(quizId: string) {
     const res = await fetch("/api/host/rooms", {
       method: "POST",
@@ -309,6 +459,39 @@ export function AdminPage() {
           </div>
         )}
 
+        {activeRooms.length > 0 && (
+          <section className="mb-6 rounded-2xl border border-emerald-400/35 bg-emerald-500/10 p-4 backdrop-blur">
+            <h2 className="mb-3 flex items-center gap-2 text-sm font-bold text-emerald-200">
+              <Radio className="h-4 w-4 animate-pulse text-emerald-400" />
+              {t.admin.activeRoomsTitle} ({activeRooms.length})
+            </h2>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {activeRooms.map((r) => (
+                <div
+                  key={r.sessionId}
+                  className="flex items-center justify-between rounded-xl border border-emerald-400/25 bg-slate-950/60 px-4 py-3"
+                >
+                  <div>
+                    <div className="text-sm font-bold text-white">
+                      {r.quizTitle} <span className="text-amber-300">#{r.pin}</span>
+                    </div>
+                    <div className="text-xs text-slate-300">
+                      {r.playerCount} {t.common.players} · {r.phase}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => navigate(`/host/${r.pin}`)}
+                    className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-500"
+                  >
+                    {t.admin.resumeHostBtn}
+                  </button>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
         <div className="grid gap-6 lg:grid-cols-12">
           {/* Left column: Quizzes list + Past sessions */}
           <div className="space-y-6 lg:col-span-5">
@@ -335,6 +518,26 @@ export function AdminPage() {
                 </div>
               </div>
 
+              <div className="mb-3 flex gap-1.5 text-xs">
+                {(["all", "mine"] as const).map((f) => (
+                  <button
+                    key={f}
+                    type="button"
+                    onClick={() => {
+                      setQuizFilter(f);
+                      void loadDashboard(f);
+                    }}
+                    className={`rounded-lg px-3 py-1 font-semibold transition ${
+                      quizFilter === f
+                        ? "bg-violet-600 text-white"
+                        : "bg-white/5 text-slate-300 hover:bg-white/10"
+                    }`}
+                  >
+                    {f === "all" ? t.admin.filterAll : t.admin.filterMine}
+                  </button>
+                ))}
+              </div>
+
               {showNewQuiz && (
                 <form
                   onSubmit={handleCreateQuiz}
@@ -355,6 +558,16 @@ export function AdminPage() {
                     placeholder={t.admin.quizDescription}
                     className="w-full rounded-lg border border-white/15 bg-slate-950 px-3 py-2 text-sm text-white outline-none focus:border-violet-400"
                   />
+                  <select
+                    value={newVisibility}
+                    onChange={(e) =>
+                      setNewVisibility(e.target.value === "private" ? "private" : "shared")
+                    }
+                    className="w-full rounded-lg border border-white/15 bg-slate-950 px-3 py-2 text-xs text-white"
+                  >
+                    <option value="shared">{t.admin.visibilityShared}</option>
+                    <option value="private">{t.admin.visibilityPrivate}</option>
+                  </select>
                   <div className="flex justify-end gap-2">
                     <button
                       type="button"
@@ -396,12 +609,17 @@ export function AdminPage() {
                             onClick={() => void loadQuizDetail(quiz.id)}
                             className="flex-1 text-left"
                           >
-                            <div className="font-semibold text-white">{quiz.title}</div>
+                            <div className="flex items-center gap-1.5 font-semibold text-white">
+                              {quiz.visibility === "private" && (
+                                <Lock className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+                              )}
+                              <span>{quiz.title}</span>
+                            </div>
                             <div className="mt-1 text-xs text-slate-400">
                               {quiz.questionCount ?? 0} {t.admin.questionsCount.toLowerCase()}
                             </div>
                           </button>
-                          <div className="flex items-center gap-1.5">
+                          <div className="flex items-center gap-1">
                             <button
                               type="button"
                               onClick={() => void handleHostQuiz(quiz.id)}
@@ -414,6 +632,14 @@ export function AdminPage() {
                             </button>
                             <button
                               type="button"
+                              onClick={() => void handleDuplicateQuiz(quiz.id)}
+                              title={t.admin.duplicateQuiz}
+                              className="rounded-lg p-1.5 text-slate-400 transition hover:bg-white/10 hover:text-white"
+                            >
+                              <Copy className="h-4 w-4" />
+                            </button>
+                            <button
+                              type="button"
                               onClick={() => void handleDeleteQuiz(quiz.id)}
                               className="rounded-lg p-1.5 text-slate-400 transition hover:bg-rose-500/20 hover:text-rose-300"
                               title={t.common.delete}
@@ -421,6 +647,58 @@ export function AdminPage() {
                               <Trash2 className="h-4 w-4" />
                             </button>
                           </div>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </section>
+
+            {/* Self-paced assignments */}
+            <section className="rounded-2xl border border-white/10 bg-white/5 p-5 backdrop-blur">
+              <h2 className="mb-3 flex items-center gap-2 text-base font-bold text-white">
+                <Clock className="h-4 w-4 text-violet-300" />
+                {t.admin.assignmentsTitle}
+              </h2>
+              {assignments.length === 0 ? (
+                <p className="text-xs text-slate-400">—</p>
+              ) : (
+                <ul className="space-y-2">
+                  {assignments.slice(0, 8).map((a) => {
+                    const url = `${window.location.origin}/assign/${a.code}`;
+                    return (
+                      <li
+                        key={a.id}
+                        className="flex items-center justify-between rounded-xl border border-white/10 bg-slate-900/50 px-3 py-2.5 text-xs"
+                      >
+                        <div>
+                          <div className="font-semibold text-white">
+                            {a.quiz_title} <span className="text-violet-300">/{a.code}</span>
+                          </div>
+                          <div className="text-slate-400">
+                            {a.attempt_count} lượt nộp · Hạn:{" "}
+                            {new Date(a.closes_at).toLocaleDateString()}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              navigator.clipboard.writeText(url);
+                              setBanner(`${t.common.copied} ${url}`);
+                            }}
+                            className="rounded-lg border border-white/15 px-2.5 py-1 text-slate-200 hover:bg-white/10"
+                          >
+                            {t.common.copy}
+                          </button>
+                          <a
+                            href={`/api/admin/assignments/${a.id}/export`}
+                            className="inline-flex items-center gap-1 rounded-lg bg-violet-600/80 px-2.5 py-1 font-medium text-white hover:bg-violet-500"
+                          >
+                            <Download className="h-3.5 w-3.5" />
+                            CSV
+                          </a>
                         </div>
                       </li>
                     );
@@ -453,13 +731,23 @@ export function AdminPage() {
                           {new Date(s.started_at).toLocaleString()}
                         </div>
                       </div>
-                      <a
-                        href={`/api/admin/sessions/${s.id}/export`}
-                        className="inline-flex items-center gap-1 rounded-lg border border-white/15 px-2.5 py-1 font-medium text-slate-200 hover:bg-white/10"
-                      >
-                        <Download className="h-3.5 w-3.5" />
-                        {t.admin.exportReport}
-                      </a>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => void downloadSessionExcelReport(s.id)}
+                          className="inline-flex items-center gap-1 rounded-lg bg-emerald-600/80 px-2.5 py-1 font-medium text-white hover:bg-emerald-500"
+                        >
+                          <Download className="h-3.5 w-3.5" />
+                          {t.admin.exportExcelReport}
+                        </button>
+                        <a
+                          href={`/api/admin/sessions/${s.id}/export`}
+                          className="inline-flex items-center gap-1 rounded-lg border border-white/15 px-2.5 py-1 font-medium text-slate-200 hover:bg-white/10"
+                        >
+                          <Download className="h-3.5 w-3.5" />
+                          {t.admin.exportReport}
+                        </a>
+                      </div>
                     </li>
                   ))}
                 </ul>
@@ -501,6 +789,15 @@ export function AdminPage() {
                     </button>
                     <button
                       type="button"
+                      onClick={() => void handleCreateAssignment(selectedQuiz.id)}
+                      disabled={(selectedQuiz.questions?.length ?? 0) === 0}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-violet-400/35 bg-violet-500/15 px-3 py-2 text-xs font-semibold text-violet-200 hover:bg-violet-500/25 disabled:opacity-40"
+                    >
+                      <Clock className="h-3.5 w-3.5" />
+                      {t.admin.createAssignmentBtn}
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => void handleHostQuiz(selectedQuiz.id)}
                       disabled={(selectedQuiz.questions?.length ?? 0) === 0}
                       className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-40"
@@ -517,9 +814,16 @@ export function AdminPage() {
                     onSubmit={handleImportCsv}
                     className="mb-5 space-y-3 rounded-xl border border-violet-400/30 bg-slate-900/90 p-4"
                   >
-                    <div className="flex items-center justify-between">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-sm font-semibold text-white">{t.admin.importCsvBtn}</span>
-                      <div className="flex gap-2">
+                      <div className="flex flex-wrap items-center gap-3">
+                        <button
+                          type="button"
+                          onClick={downloadSampleExcel}
+                          className="text-xs text-emerald-300 underline"
+                        >
+                          {t.admin.downloadSampleExcel}
+                        </button>
                         <button
                           type="button"
                           onClick={handleDownloadSampleCsv}
@@ -529,11 +833,14 @@ export function AdminPage() {
                         </button>
                         <input
                           type="file"
-                          accept=".csv,text/csv"
+                          accept=".xlsx,.xls,.csv,text/csv"
                           onChange={async (e) => {
                             const file = e.target.files?.[0];
-                            if (file) {
+                            if (!file) return;
+                            if (file.name.toLowerCase().endsWith(".csv")) {
                               setCsvText(await file.text());
+                            } else {
+                              await handleSpreadsheetUpload(file);
                             }
                           }}
                           className="text-xs text-slate-300"
@@ -583,6 +890,10 @@ export function AdminPage() {
                         >
                           <option value="multiple_choice">{t.admin.typeMultipleChoice}</option>
                           <option value="true_false">{t.admin.typeTrueFalse}</option>
+                          <option value="multi_select">{t.admin.typeMultiSelect}</option>
+                          <option value="type_answer">{t.admin.typeTypeAnswer}</option>
+                          <option value="poll">{t.admin.typePoll}</option>
+                          <option value="word_cloud">{t.admin.typeWordCloud}</option>
                         </select>
                       </div>
                       <div>
@@ -629,55 +940,115 @@ export function AdminPage() {
                       />
                     </div>
 
-                    <div>
-                      <label className="mb-1 block text-xs text-slate-400">
-                        {t.admin.imageUrlLabel}
-                      </label>
-                      <input
-                        type="url"
-                        value={qImageUrl}
-                        onChange={(e) => setQImageUrl(e.target.value)}
-                        placeholder="https://..."
-                        className="w-full rounded-lg border border-white/15 bg-slate-950 px-3 py-2 text-xs text-white outline-none focus:border-violet-400"
-                      />
+                    <div
+                      onPaste={(e) => {
+                        const imgItem = Array.from(e.clipboardData.items).find((it) =>
+                          it.type.startsWith("image/"),
+                        );
+                        const blob = imgItem?.getAsFile();
+                        if (blob) {
+                          e.preventDefault();
+                          void handleImageBlobUpload(blob);
+                        }
+                      }}
+                      onDragOver={(e) => e.preventDefault()}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        const file = e.dataTransfer.files?.[0];
+                        if (file && file.type.startsWith("image/")) {
+                          void handleImageBlobUpload(file);
+                        }
+                      }}
+                      className="rounded-xl border border-dashed border-white/20 bg-slate-950/60 p-3"
+                    >
+                      <div className="mb-1.5 flex items-center justify-between">
+                        <label className="text-xs text-slate-400">{t.admin.imageUrlLabel}</label>
+                        <span className="text-[11px] text-slate-500">{t.admin.imageHelpText}</span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <input
+                          type="text"
+                          value={qImageUrl}
+                          onChange={(e) => setQImageUrl(e.target.value)}
+                          placeholder="https://... hoặc Ctrl+V dán ảnh trực tiếp"
+                          className="flex-1 rounded-lg border border-white/15 bg-slate-950 px-3 py-2 text-xs text-white outline-none focus:border-violet-400"
+                        />
+                        <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-white/15 bg-white/10 px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-white/20">
+                          <ImagePlus className="h-3.5 w-3.5" />
+                          {uploadingImg ? t.admin.uploadingImage : t.admin.uploadImageBtn}
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            onChange={(e) => {
+                              const file = e.target.files?.[0];
+                              if (file) void handleImageBlobUpload(file);
+                            }}
+                          />
+                        </label>
+                      </div>
+                      {qImageUrl && (
+                        <div className="mt-2 flex items-center gap-3">
+                          <img
+                            src={qImageUrl}
+                            alt="Preview"
+                            className="h-16 rounded-lg border border-white/15 object-cover"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setQImageUrl("")}
+                            className="text-xs text-rose-300 underline"
+                          >
+                            {t.common.delete}
+                          </button>
+                        </div>
+                      )}
                     </div>
 
-                    <div className="grid gap-2.5 sm:grid-cols-2">
-                      {qOptions.map((opt, idx) => (
-                        <div
-                          key={idx}
-                          className={`flex items-center gap-2 rounded-lg border p-2 ${
-                            opt.isCorrect
-                              ? "border-emerald-400/50 bg-emerald-500/10"
-                              : "border-white/10 bg-slate-950"
-                          }`}
-                        >
-                          <input
-                            type="checkbox"
-                            checked={opt.isCorrect}
-                            onChange={(e) => {
-                              const next = [...qOptions];
-                              next[idx] = { ...next[idx], isCorrect: e.target.checked };
-                              setQOptions(next);
-                            }}
-                            title={t.admin.correctAnswerMark}
-                            className="h-4 w-4 accent-emerald-500"
-                          />
-                          <input
-                            type="text"
-                            required={idx < 2}
-                            value={opt.text}
-                            onChange={(e) => {
-                              const next = [...qOptions];
-                              next[idx] = { ...next[idx], text: e.target.value };
-                              setQOptions(next);
-                            }}
-                            placeholder={`Option ${String.fromCharCode(65 + idx)}`}
-                            className="w-full bg-transparent text-xs text-white outline-none"
-                          />
-                        </div>
-                      ))}
-                    </div>
+                    {qType !== "word_cloud" && (
+                      <div className="grid gap-2.5 sm:grid-cols-2">
+                        {qOptions.map((opt, idx) => (
+                          <div
+                            key={idx}
+                            className={`flex items-center gap-2 rounded-lg border p-2 ${
+                              qType !== "poll" && (opt.isCorrect || qType === "type_answer")
+                                ? "border-emerald-400/50 bg-emerald-500/10"
+                                : "border-white/10 bg-slate-950"
+                            }`}
+                          >
+                            {qType !== "poll" && qType !== "type_answer" && (
+                              <input
+                                type="checkbox"
+                                checked={opt.isCorrect}
+                                onChange={(e) => {
+                                  const next = [...qOptions];
+                                  next[idx] = { ...next[idx], isCorrect: e.target.checked };
+                                  setQOptions(next);
+                                }}
+                                title={t.admin.correctAnswerMark}
+                                className="h-4 w-4 accent-emerald-500"
+                              />
+                            )}
+                            <input
+                              type="text"
+                              required={qType === "type_answer" ? idx === 0 : idx < 2}
+                              value={opt.text}
+                              onChange={(e) => {
+                                const next = [...qOptions];
+                                next[idx] = { ...next[idx], text: e.target.value };
+                                setQOptions(next);
+                              }}
+                              placeholder={
+                                qType === "type_answer"
+                                  ? `${t.host.acceptedAnswersLabel} #${idx + 1}`
+                                  : `Option ${String.fromCharCode(65 + idx)}`
+                              }
+                              className="w-full bg-transparent text-xs text-white outline-none"
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    )}
 
                     <div className="flex justify-end gap-2">
                       <button
@@ -737,6 +1108,22 @@ export function AdminPage() {
                           </div>
                         </div>
                         <div className="flex gap-1">
+                          <button
+                            type="button"
+                            disabled={idx === 0}
+                            onClick={() => void handleMoveQuestion(idx, -1)}
+                            className="rounded-lg p-1.5 text-slate-400 hover:bg-white/10 hover:text-white disabled:opacity-30"
+                          >
+                            <ArrowUp className="h-4 w-4" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={idx === (selectedQuiz.questions?.length ?? 1) - 1}
+                            onClick={() => void handleMoveQuestion(idx, 1)}
+                            className="rounded-lg p-1.5 text-slate-400 hover:bg-white/10 hover:text-white disabled:opacity-30"
+                          >
+                            <ArrowDown className="h-4 w-4" />
+                          </button>
                           <button
                             type="button"
                             onClick={() => openEditQuestionForm(q)}

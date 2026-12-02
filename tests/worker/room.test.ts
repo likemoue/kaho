@@ -14,7 +14,9 @@ async function applySchema() {
       description TEXT,
       created_by TEXT NOT NULL,
       created_at INTEGER NOT NULL,
-      updated_at INTEGER NOT NULL
+      updated_at INTEGER NOT NULL,
+      settings_json TEXT,
+      visibility TEXT NOT NULL DEFAULT 'shared'
     )`),
     env.DB.prepare(`CREATE TABLE IF NOT EXISTS questions (
       id TEXT PRIMARY KEY,
@@ -36,7 +38,8 @@ async function applySchema() {
       status TEXT NOT NULL DEFAULT 'active',
       player_count INTEGER NOT NULL DEFAULT 0,
       started_at INTEGER NOT NULL,
-      ended_at INTEGER
+      ended_at INTEGER,
+      settings_json TEXT
     )`),
     env.DB.prepare(`CREATE TABLE IF NOT EXISTS session_results (
       session_id TEXT NOT NULL,
@@ -46,6 +49,16 @@ async function applySchema() {
       rank INTEGER NOT NULL,
       correct_count INTEGER NOT NULL DEFAULT 0,
       PRIMARY KEY (session_id, player_id)
+    )`),
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS session_answers (
+      session_id TEXT NOT NULL,
+      player_id TEXT NOT NULL,
+      question_index INTEGER NOT NULL,
+      prompt TEXT NOT NULL,
+      answer_text TEXT NOT NULL,
+      is_correct INTEGER NOT NULL,
+      points_earned INTEGER NOT NULL,
+      PRIMARY KEY (session_id, player_id, question_index)
     )`),
   ]);
 }

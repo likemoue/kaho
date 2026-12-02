@@ -13,13 +13,22 @@ export function PlayPage() {
   const navigate = useNavigate();
   const { t, tf } = useI18n();
 
-  const stateNickname = (location.state as { nickname?: string } | null)?.nickname;
-  const savedNickname = stateNickname || sessionStorage.getItem(`kaho_nickname_${pin}`) || "";
+  const stateData = location.state as { nickname?: string; identity?: string } | null;
+  const savedNickname = stateData?.nickname || sessionStorage.getItem(`kaho_nickname_${pin}`) || "";
+  const savedIdentity = stateData?.identity || sessionStorage.getItem(`kaho_identity_${pin}`) || "";
   const tokenKey = `kaho_player_token_${pin}`;
   const savedToken = sessionStorage.getItem(tokenKey) || "";
 
+  let deviceId = localStorage.getItem("kaho_device_id");
+  if (!deviceId) {
+    deviceId = crypto.randomUUID();
+    localStorage.setItem("kaho_device_id", deviceId);
+  }
+
   const [playerState, setPlayerState] = useState<PlayerSyncPayload | null>(null);
   const [selectedChoice, setSelectedChoice] = useState<number | null>(null);
+  const [selectedMulti, setSelectedMulti] = useState<number[]>([]);
+  const [textAnswer, setTextAnswer] = useState("");
   const [fatalError, setFatalError] = useState<string | null>(null);
   const [secondsLeft, setSecondsLeft] = useState<number>(0);
 
@@ -33,7 +42,12 @@ export function PlayPage() {
       if (existingToken) {
         emit({ type: "PLAYER_RECONNECT", playerToken: existingToken });
       } else if (savedNickname) {
-        emit({ type: "PLAYER_JOIN", nickname: savedNickname });
+        emit({
+          type: "PLAYER_JOIN",
+          nickname: savedNickname,
+          deviceId: deviceId || undefined,
+          identity: savedIdentity || undefined,
+        });
       }
     },
     onMessage: (msg: ServerMessage) => {
@@ -44,6 +58,8 @@ export function PlayPage() {
         setPlayerState(msg.state);
         if (msg.state.phase === "QUESTION_ACTIVE" && !msg.state.hasAnsweredCurrent) {
           setSelectedChoice(null);
+          setSelectedMulti([]);
+          setTextAnswer("");
         }
       } else if (msg.type === "ANSWER_ACK") {
         setSelectedChoice(msg.choiceIndex);
@@ -58,7 +74,9 @@ export function PlayPage() {
           msg.code === "ROOM_FULL" ||
           msg.code === "GAME_ALREADY_STARTED" ||
           msg.code === "NICKNAME_TAKEN" ||
-          msg.code === "NICKNAME_INVALID"
+          msg.code === "NICKNAME_INVALID" ||
+          msg.code === "IDENTITY_REQUIRED" ||
+          msg.code === "DEVICE_ALREADY_JOINED"
         ) {
           sessionStorage.removeItem(tokenKey);
           setFatalError(localized);
@@ -75,9 +93,20 @@ export function PlayPage() {
 
   useEffect(() => {
     const q = playerState?.currentQuestion;
-    if (!q || playerState?.phase !== "QUESTION_ACTIVE") return;
+    if (!playerState) return;
 
     const offset = Date.now() - (playerState.serverTime || Date.now());
+    if (playerState.phase === "COUNTDOWN") {
+      const tick = () => {
+        const nowServer = Date.now() - offset;
+        setSecondsLeft(Math.max(1, Math.ceil((playerState.countdownUntil - nowServer) / 1000)));
+      };
+      tick();
+      const timer = window.setInterval(tick, 100);
+      return () => window.clearInterval(timer);
+    }
+
+    if (!q || playerState.phase !== "QUESTION_ACTIVE") return;
     const tick = () => {
       const nowServer = Date.now() - offset;
       setSecondsLeft(Math.max(0, Math.ceil((q.endsAt - nowServer) / 1000)));
@@ -85,7 +114,7 @@ export function PlayPage() {
     tick();
     const timer = window.setInterval(tick, 200);
     return () => window.clearInterval(timer);
-  }, [playerState?.currentQuestion?.index, playerState?.phase]);
+  }, [playerState?.currentQuestion?.index, playerState?.phase, playerState?.countdownUntil]);
 
   if (fatalError) {
     return (
@@ -151,6 +180,14 @@ export function PlayPage() {
               {playerState.playerCount} {t.common.players}
             </div>
           </div>
+        ) : phase === "COUNTDOWN" ? (
+          <div className="rounded-3xl border border-amber-400/30 bg-white/5 p-8 text-center backdrop-blur">
+            <div className="mx-auto flex h-24 w-24 animate-pulse items-center justify-center rounded-full border-4 border-amber-300 bg-violet-600/30 text-5xl font-black text-white">
+              {secondsLeft}
+            </div>
+            <h2 className="mt-5 text-2xl font-black">{t.play.getReadyTitle}</h2>
+            <p className="mt-2 text-sm text-slate-300">{t.play.getReadySubtitle}</p>
+          </div>
         ) : phase === "QUESTION_ACTIVE" && q ? (
           playerState.hasAnsweredCurrent || selectedChoice !== null ? (
             <div className="rounded-3xl border border-white/15 bg-white/5 p-8 text-center">
@@ -169,59 +206,157 @@ export function PlayPage() {
                     {secondsLeft}s
                   </span>
                 </div>
-                <p className="mt-2 text-base font-bold leading-snug text-white sm:text-lg">
-                  {q.prompt}
-                </p>
+                {q.prompt && (
+                  <p className="mt-2 text-base font-bold leading-snug text-white sm:text-lg">
+                    {q.prompt}
+                  </p>
+                )}
+                {q.imageUrl && (
+                  <img
+                    src={q.imageUrl}
+                    alt="Question"
+                    className="mx-auto mt-3 max-h-40 rounded-xl object-contain"
+                  />
+                )}
               </div>
 
-              <div className="grid flex-1 grid-cols-1 gap-3 sm:grid-cols-2">
-                {q.options.map((optText, idx) => {
-                  const theme = OPTION_THEMES[idx % OPTION_THEMES.length];
-                  return (
-                    <button
-                      key={idx}
-                      type="button"
-                      onClick={() => {
-                        setSelectedChoice(idx);
-                        send({
-                          type: "PLAYER_ANSWER",
-                          questionIndex: q.index,
-                          choiceIndex: idx,
-                        });
-                      }}
-                      className={`flex min-h-[110px] items-center gap-4 rounded-2xl p-5 text-left text-white shadow-lg transition active:scale-[0.98] ${theme.bg} ${theme.hover}`}
-                    >
-                      <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-black/20 text-2xl font-black">
-                        {theme.shape}
-                      </span>
-                      <span className="text-base font-bold leading-snug sm:text-lg">{optText}</span>
-                    </button>
-                  );
-                })}
-              </div>
+              {q.type === "type_answer" || q.type === "word_cloud" ? (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (!textAnswer.trim()) return;
+                    setSelectedChoice(0);
+                    send({
+                      type: "PLAYER_ANSWER",
+                      questionIndex: q.index,
+                      textAnswer: textAnswer.trim(),
+                    });
+                  }}
+                  className="space-y-4"
+                >
+                  <input
+                    type="text"
+                    required
+                    autoFocus
+                    maxLength={q.type === "word_cloud" ? 30 : 100}
+                    value={textAnswer}
+                    onChange={(e) => setTextAnswer(e.target.value)}
+                    placeholder={
+                      q.type === "word_cloud"
+                        ? t.play.wordCloudPlaceholder
+                        : t.play.typeAnswerPlaceholder
+                    }
+                    className="w-full rounded-2xl border border-white/20 bg-slate-950/70 px-4 py-4 text-center text-lg font-bold text-white outline-none focus:border-violet-400"
+                  />
+                  <button
+                    type="submit"
+                    className="w-full rounded-2xl bg-gradient-to-r from-violet-600 to-fuchsia-600 py-4 text-base font-black text-white shadow-lg"
+                  >
+                    {t.play.submitTextBtn}
+                  </button>
+                </form>
+              ) : q.type === "multi_select" ? (
+                <div className="space-y-3">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    {q.options.map((optText, idx) => {
+                      const theme = OPTION_THEMES[idx % OPTION_THEMES.length];
+                      const active = selectedMulti.includes(idx);
+                      return (
+                        <button
+                          key={idx}
+                          type="button"
+                          onClick={() =>
+                            setSelectedMulti((prev) =>
+                              prev.includes(idx) ? prev.filter((x) => x !== idx) : [...prev, idx],
+                            )
+                          }
+                          className={`flex min-h-[96px] items-center gap-4 rounded-2xl p-4 text-left text-white shadow-lg transition ${theme.bg} ${
+                            active ? "ring-4 ring-white" : "opacity-80"
+                          }`}
+                        >
+                          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-black/25 text-xl font-black">
+                            {active ? "✓" : theme.shape}
+                          </span>
+                          <span className="text-base font-bold">{optText}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <button
+                    type="button"
+                    disabled={selectedMulti.length === 0}
+                    onClick={() => {
+                      setSelectedChoice(selectedMulti[0] ?? 0);
+                      send({
+                        type: "PLAYER_ANSWER",
+                        questionIndex: q.index,
+                        choiceIndices: selectedMulti,
+                      });
+                    }}
+                    className="w-full rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 py-4 text-base font-black text-white shadow-lg disabled:opacity-40"
+                  >
+                    {t.play.submitMultiBtn}
+                  </button>
+                </div>
+              ) : (
+                <div className="grid flex-1 grid-cols-1 gap-3 sm:grid-cols-2">
+                  {q.options.map((optText, idx) => {
+                    const theme = OPTION_THEMES[idx % OPTION_THEMES.length];
+                    return (
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={() => {
+                          setSelectedChoice(idx);
+                          send({
+                            type: "PLAYER_ANSWER",
+                            questionIndex: q.index,
+                            choiceIndex: idx,
+                          });
+                        }}
+                        className={`flex min-h-[110px] items-center gap-4 rounded-2xl p-5 text-left text-white shadow-lg transition active:scale-[0.98] ${theme.bg} ${theme.hover}`}
+                      >
+                        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-black/20 text-2xl font-black">
+                          {theme.shape}
+                        </span>
+                        <span className="text-base font-bold leading-snug sm:text-lg">{optText}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           )
         ) : phase === "QUESTION_RESULT" || phase === "LEADERBOARD" ? (
           <div
             className={`rounded-3xl border p-8 text-center ${
-              outcome?.isCorrect
-                ? "border-emerald-400/40 bg-emerald-500/15"
-                : "border-rose-400/40 bg-rose-500/15"
+              outcome?.isNeutral
+                ? "border-violet-400/40 bg-violet-500/15"
+                : outcome?.isCorrect
+                  ? "border-emerald-400/40 bg-emerald-500/15"
+                  : "border-rose-400/40 bg-rose-500/15"
             }`}
           >
-            {outcome?.isCorrect ? (
+            {outcome?.isNeutral ? (
+              <CheckCircle2 className="mx-auto h-16 w-16 text-violet-300" />
+            ) : outcome?.isCorrect ? (
               <CheckCircle2 className="mx-auto h-16 w-16 text-emerald-400" />
             ) : (
               <XCircle className="mx-auto h-16 w-16 text-rose-400" />
             )}
 
             <h2 className="mt-4 text-3xl font-black">
-              {outcome?.isCorrect
-                ? t.play.correctTitle
-                : outcome?.chosenIndex === null
-                  ? t.play.timeUpTitle
-                  : t.play.wrongTitle}
+              {outcome?.isNeutral
+                ? t.play.pollRecordedTitle
+                : outcome?.isCorrect
+                  ? t.play.correctTitle
+                  : outcome?.chosenIndex === null && !outcome?.submittedText
+                    ? t.play.timeUpTitle
+                    : t.play.wrongTitle}
             </h2>
+            {outcome?.isNeutral && (
+              <p className="mt-2 text-sm text-slate-300">{t.play.pollRecordedSubtitle}</p>
+            )}
 
             {outcome?.isCorrect && (
               <p className="mt-2 text-xl font-extrabold text-emerald-300">

@@ -1,6 +1,12 @@
 export type Locale = "vi" | "en";
 
-export type QuestionType = "multiple_choice" | "true_false";
+export type QuestionType =
+  | "multiple_choice"
+  | "true_false"
+  | "multi_select"
+  | "type_answer"
+  | "poll"
+  | "word_cloud";
 
 export interface QuestionOption {
   text: string;
@@ -19,6 +25,26 @@ export interface QuestionDTO {
   pointsMultiplier: 1 | 2;
 }
 
+export interface RoomSettings {
+  countdown321: boolean;
+  autoPlaySec: number; // 0 = manual, > 0 = auto-advance seconds
+  showQuestionOnPlayer: boolean;
+  shuffleQuestions: boolean;
+  shuffleOptions: boolean;
+  requireIdentity: boolean;
+  singleDeviceLock: boolean;
+}
+
+export const DEFAULT_ROOM_SETTINGS: RoomSettings = {
+  countdown321: false,
+  autoPlaySec: 0,
+  showQuestionOnPlayer: true,
+  shuffleQuestions: false,
+  shuffleOptions: false,
+  requireIdentity: false,
+  singleDeviceLock: false,
+};
+
 export interface QuizDTO {
   id: string;
   title: string;
@@ -26,12 +52,15 @@ export interface QuizDTO {
   createdBy: string;
   createdAt: number;
   updatedAt: number;
+  visibility?: "shared" | "private";
+  settings?: RoomSettings;
   questionCount?: number;
   questions?: QuestionDTO[];
 }
 
 export type RoomPhase =
   | "LOBBY"
+  | "COUNTDOWN"
   | "QUESTION_ACTIVE"
   | "QUESTION_RESULT"
   | "LEADERBOARD"
@@ -40,6 +69,7 @@ export type RoomPhase =
 export interface PlayerPublicInfo {
   id: string;
   nickname: string;
+  avatar?: string;
   score: number;
   streak: number;
   connected: boolean;
@@ -48,6 +78,7 @@ export interface PlayerPublicInfo {
 export interface LeaderboardEntry {
   playerId: string;
   nickname: string;
+  avatar?: string;
   score: number;
   streak: number;
   rank: number;
@@ -68,8 +99,11 @@ export interface PublicQuestion {
 
 export interface QuestionResultSummary {
   questionIndex: number;
+  questionType?: QuestionType;
   correctIndices: number[];
+  acceptedTexts?: string[];
   distribution: number[];
+  wordCloud?: Array<{ word: string; count: number }>;
   totalAnswers: number;
   top5: LeaderboardEntry[];
 }

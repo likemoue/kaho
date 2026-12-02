@@ -10,10 +10,12 @@
 
 - **100% Cloudflare Serverless:** Không cần thuê VPS hay bảo trì server nội bộ.
 - **Chịu tải tới 350 người chơi đồng thời/phòng:** Sử dụng **Cloudflare Durable Objects (SQLite + WebSocket Hibernation API)** và `setAlarm()` để đếm ngược thời gian phía server chính xác, tối ưu payload broadcast.
-- **Tham gia tức thì qua Mã PIN hoặc QR Code:** Người chơi không cần tạo tài khoản — chỉ cần quét QR hoặc nhập mã PIN 6 số + tên hiển thị.
-- **Tự động kết nối lại (Reconnect Resilience):** Giữ nguyên điểm số và đồng bộ trạng thái phòng khi điện thoại người chơi bị chớp mạng 4G/Wi-Fi.
-- **Trang Admin bảo mật bằng Cloudflare Access (Email WAF):** Chỉ nhân viên có email công ty hợp lệ (xác thực qua Cloudflare Zero Trust Access + kiểm tra chữ ký JWT `Cf-Access-Jwt-Assertion` trong Worker) mới truy cập được `/admin` và `/host`.
-- **Quản lý bộ đề & Import dễ dàng:** Tạo/sửa/xóa câu hỏi (4 đáp án, Đúng/Sai, thời gian 5s–60s, điểm x1/x2, ảnh minh họa), import nhanh qua CSV/JSON (hỗ trợ Tiếng Việt UTF-8), xuất báo cáo kết quả trận đấu ra file CSV.
+- **Tham gia tức thì qua Mã PIN hoặc QR Code:** Người chơi không cần tạo tài khoản — chỉ cần quét QR hoặc nhập mã PIN 6 số + tên hiển thị (tùy chọn yêu cầu Mã NV / Email công ty & khóa 1 tab/thiết bị).
+- **Đa dạng chế độ & loại câu hỏi:** Trắc nghiệm 4 đáp án, Đúng/Sai, Chọn nhiều đáp án (`multi_select`), Gõ đáp án ngắn (`type_answer`), Bình chọn nhanh (`poll`) và **Word Cloud**.
+- **Âm thanh Game Show & Vận hành chuyên nghiệp:** Đếm ngược `3-2-1`, Auto-play tự chuyển màn hình, xáo trộn câu hỏi/đáp án, avatar emoji, Web Audio soundboard kèm nút Mute, **Host Session Recovery** (vào lại phòng đang chạy nếu tắt nhầm tab) và chế độ **Chạy thử 10 Bot ảo**.
+- **Chế độ Thi Tự Do theo hạn (`/assign/:code`):** Giao bài đào tạo mở theo khung ngày/giờ, đếm ngược phía server (chống F5 reset giờ) và xuất kết quả CSV.
+- **Upload ảnh 0đ & Import/Export Excel (`.xlsx` / `.csv`):** Kéo-thả hoặc `Ctrl+V` dán ảnh trực tiếp (tự nén `< 400KB`, lưu Cloudflare D1 + Edge Cache, không cần R2/thẻ tín dụng); xuất báo cáo `.xlsx` 3 sheet chi tiết từng câu hỏi.
+- **Trang Admin bảo mật bằng Cloudflare Access (Email WAF):** Chỉ nhân viên có email công ty hợp lệ (xác thực qua Cloudflare Zero Trust Access + kiểm tra chữ ký JWT `Cf-Access-Jwt-Assertion` trong Worker) mới truy cập được `/admin` và `/host`; hỗ trợ chia sẻ/riêng tư, nhân bản bộ đề và sắp xếp thứ tự câu hỏi.
 - **Đa ngôn ngữ (i18n):** Ưu tiên số 1 **Tiếng Việt (`vi`)** và hỗ trợ chuyển đổi **Tiếng Anh (`en`)**.
 
 ---
