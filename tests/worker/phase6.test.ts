@@ -261,12 +261,15 @@ describe("Phase 6: Host Recovery, D1 Media, Report API, 3-2-1 Countdown & Auto-P
     pWs.send(JSON.stringify({ type: "PLAYER_ANSWER", questionIndex: 0, choiceIndex: 0 }));
     const resSync = await waitForMessage(hostMsgs, "SYNC_HOST", hostCursor);
     expect(resSync.state.phase).toBe("QUESTION_RESULT");
+    expect(resSync.state.nextStepAt).toBeGreaterThan(Date.now());
+    expect(resSync.state.lastResult?.fastestPlayer?.nickname).toBe("Linh");
 
     // Alarm 2 (autoPlaySec): QUESTION_RESULT -> PODIUM_FINAL (last question)
     hostCursor = hostMsgs.length;
     expect(await runDurableObjectAlarm(doStub)).toBe(true);
     const podSync = await waitForMessage(hostMsgs, "SYNC_HOST", hostCursor);
     expect(podSync.state.phase).toBe("PODIUM_FINAL");
+    expect(podSync.state.nextStepAt).toBe(0);
 
     // TC-6.3: Report JSON contains results + detailed answers matrix
     const reportRes = await SELF.fetch(`http://localhost/api/admin/sessions/${sessionId}/report`, {
@@ -279,6 +282,19 @@ describe("Phase 6: Host Recovery, D1 Media, Report API, 3-2-1 Countdown & Auto-P
     };
     expect(report.results[0].nickname).toBe("Linh");
     expect(report.answers[0]).toMatchObject({ answer_text: "Đúng", is_correct: 1 });
+
+    // Delete session history entry
+    const delSessionRes = await SELF.fetch(`http://localhost/api/admin/sessions/${sessionId}`, {
+      method: "DELETE",
+      headers: { "cf-access-jwt-assertion": token },
+    });
+    expect(delSessionRes.status).toBe(200);
+
+    const sessionsAfterRes = await SELF.fetch("http://localhost/api/admin/sessions", {
+      headers: { "cf-access-jwt-assertion": token },
+    });
+    const sessionsAfter = (await sessionsAfterRes.json()) as { sessions: Array<{ id: string }> };
+    expect(sessionsAfter.sessions.some((s) => s.id === sessionId)).toBe(false);
 
     hostWs.close();
     pWs.close();

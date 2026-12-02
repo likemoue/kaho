@@ -84,7 +84,10 @@ async function main() {
   const roomRes = await fetch(`${BASE_HTTP}/api/host/rooms`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ quizId: quiz.id }),
+    body: JSON.stringify({
+      quizId: quiz.id,
+      settings: { countdown321: false, autoPlaySec: 0, shuffleOptions: false },
+    }),
   });
   assert(roomRes.ok, `Create room failed: ${roomRes.status}`);
   const { sessionId, pin } = await roomRes.json();

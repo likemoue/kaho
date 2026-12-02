@@ -103,10 +103,10 @@ export function parseQuizCsv(csvText: string): ParsedImportQuestion[] {
     const rawType = (cols[1] || "multiple_choice").toLowerCase() as QuestionType;
     const type: QuestionType = VALID_TYPES.has(rawType) ? rawType : "multiple_choice";
 
-    const parsedTime = Number(cols[7] || 20);
+    const parsedTime = Number(cols[7] || 10);
     const timeLimitSec = Number.isFinite(parsedTime)
       ? Math.max(5, Math.min(120, Math.round(parsedTime)))
-      : 20;
+      : 10;
     const pointsMultiplier: 1 | 2 = Number(cols[8]) === 2 ? 2 : 1;
     const imageUrl = cols[9] ? cols[9] : null;
 

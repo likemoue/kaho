@@ -1,11 +1,13 @@
 import { Hono } from "hono";
 import {
+  DEFAULT_ROOM_SETTINGS,
   formatSessionResultsCsv,
   parseQuizCsv,
   type QuestionDTO,
   type QuestionOption,
   type QuestionType,
   type QuizDTO,
+  type RoomSettings,
 } from "@kaho/shared";
 import type { AuthVariables } from "../middleware/accessAuth.js";
 
@@ -17,6 +19,7 @@ interface QuizRow {
   created_at: number;
   updated_at: number;
   visibility?: string;
+  settings_json?: string | null;
   question_count?: number;
 }
 
@@ -119,10 +122,10 @@ function validateQuestionPayload(body: unknown): {
     }
   }
 
-  const timeRaw = Number(input.timeLimitSec ?? 20);
+  const timeRaw = Number(input.timeLimitSec ?? 10);
   const timeLimitSec = Number.isFinite(timeRaw)
     ? Math.max(5, Math.min(120, Math.round(timeRaw)))
-    : 20;
+    : 10;
   const pointsMultiplier: 1 | 2 =
     type === "poll" || type === "word_cloud"
       ? 1
@@ -218,7 +221,7 @@ adminRoutes.get("/quizzes/:id", async (c) => {
   const quizId = c.req.param("id");
   const email = c.get("userEmail");
   const quizRow = await c.env.DB.prepare(
-    `SELECT id, title, description, created_by, created_at, updated_at, visibility FROM quizzes WHERE id = ?`,
+    `SELECT id, title, description, created_by, created_at, updated_at, visibility, settings_json FROM quizzes WHERE id = ?`,
   )
     .bind(quizId)
     .first<QuizRow>();
@@ -239,6 +242,10 @@ adminRoutes.get("/quizzes/:id", async (c) => {
     .bind(quizId)
     .all<QuestionRow>();
 
+  const parsedSettings: RoomSettings = quizRow.settings_json
+    ? { ...DEFAULT_ROOM_SETTINGS, ...(JSON.parse(quizRow.settings_json) as Partial<RoomSettings>) }
+    : { ...DEFAULT_ROOM_SETTINGS };
+
   const quiz: QuizDTO = {
     id: quizRow.id,
     title: quizRow.title,
@@ -247,6 +254,7 @@ adminRoutes.get("/quizzes/:id", async (c) => {
     createdAt: quizRow.created_at,
     updatedAt: quizRow.updated_at,
     visibility: quizRow.visibility === "private" ? "private" : "shared",
+    settings: parsedSettings,
     questions: (results ?? []).map(mapQuestionRow),
   };
 
@@ -257,36 +265,54 @@ adminRoutes.put("/quizzes/:id", async (c) => {
   const quizId = c.req.param("id");
   const email = c.get("userEmail");
   const existing = await c.env.DB.prepare(
-    `SELECT created_by, visibility FROM quizzes WHERE id = ?`,
+    `SELECT title, description, created_by, visibility, settings_json FROM quizzes WHERE id = ?`,
   )
     .bind(quizId)
-    .first<{ created_by: string; visibility: string }>();
+    .first<{
+      title: string;
+      description: string | null;
+      created_by: string;
+      visibility: string;
+      settings_json: string | null;
+    }>();
   if (!existing) return c.json({ error: "NOT_FOUND" }, 404);
   if (existing.visibility === "private" && existing.created_by !== email) {
     return c.json({ error: "FORBIDDEN" }, 403);
   }
 
   const body = await c.req
-    .json<{ title?: string; description?: string | null; visibility?: "shared" | "private" }>()
+    .json<{
+      title?: string;
+      description?: string | null;
+      visibility?: "shared" | "private";
+      settings?: Partial<RoomSettings>;
+    }>()
     .catch(() => null);
-  const title = body?.title?.trim() ?? "";
+  const title = body?.title !== undefined ? body.title.trim() : existing.title;
   if (!title || title.length > 150) {
     return c.json({ error: "BAD_REQUEST", message: "Quiz title is required" }, 400);
   }
-  const description = body?.description?.trim() || null;
+  const description =
+    body?.description !== undefined ? body.description?.trim() || null : existing.description;
   const visibility =
     body?.visibility === "private" || body?.visibility === "shared"
       ? body.visibility
       : existing.visibility;
+  const currentSettings: RoomSettings = existing.settings_json
+    ? { ...DEFAULT_ROOM_SETTINGS, ...(JSON.parse(existing.settings_json) as Partial<RoomSettings>) }
+    : { ...DEFAULT_ROOM_SETTINGS };
+  const mergedSettings: RoomSettings = body?.settings
+    ? { ...currentSettings, ...body.settings }
+    : currentSettings;
   const now = Date.now();
 
   await c.env.DB.prepare(
-    `UPDATE quizzes SET title = ?, description = ?, visibility = ?, updated_at = ? WHERE id = ?`,
+    `UPDATE quizzes SET title = ?, description = ?, visibility = ?, settings_json = ?, updated_at = ? WHERE id = ?`,
   )
-    .bind(title, description, visibility, now, quizId)
+    .bind(title, description, visibility, JSON.stringify(mergedSettings), now, quizId)
     .run();
 
-  return c.json({ ok: true, updatedAt: now });
+  return c.json({ ok: true, updatedAt: now, settings: mergedSettings });
 });
 
 adminRoutes.delete("/quizzes/:id", async (c) => {
@@ -660,4 +686,20 @@ adminRoutes.get("/sessions/:sessionId/report", async (c) => {
     results: resultsRes.results ?? [],
     answers: answersRes.results ?? [],
   });
+});
+
+adminRoutes.delete("/sessions/:sessionId", async (c) => {
+  const sessionId = c.req.param("sessionId");
+  const exists = await c.env.DB.prepare(`SELECT id FROM game_sessions WHERE id = ?`)
+    .bind(sessionId)
+    .first<{ id: string }>();
+  if (!exists) {
+    return c.json({ error: "NOT_FOUND" }, 404);
+  }
+  await c.env.DB.batch([
+    c.env.DB.prepare(`DELETE FROM session_answers WHERE session_id = ?`).bind(sessionId),
+    c.env.DB.prepare(`DELETE FROM session_results WHERE session_id = ?`).bind(sessionId),
+    c.env.DB.prepare(`DELETE FROM game_sessions WHERE id = ?`).bind(sessionId),
+  ]);
+  return c.json({ ok: true });
 });

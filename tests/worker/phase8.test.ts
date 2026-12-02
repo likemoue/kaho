@@ -231,13 +231,35 @@ describe("Phase 8: Admin Duplicate/Reorder/Privacy & Identity/Device Anti-Cheat"
       }),
     });
 
+    // Quiz-level settings persistence via PUT /quizzes/:id
+    const saveSettingsRes = await SELF.fetch(`http://localhost/api/admin/quizzes/${quiz.id}`, {
+      method: "PUT",
+      headers,
+      body: JSON.stringify({
+        settings: {
+          countdown321: false,
+          autoPlaySec: 0,
+          shuffleOptions: false,
+          requireIdentity: true,
+          singleDeviceLock: true,
+        },
+      }),
+    });
+    expect(saveSettingsRes.status).toBe(200);
+
+    const quizDetailRes = await SELF.fetch(`http://localhost/api/admin/quizzes/${quiz.id}`, {
+      headers,
+    });
+    const quizDetail = (await quizDetailRes.json()) as {
+      quiz: { settings?: { requireIdentity: boolean; autoPlaySec: number } };
+    };
+    expect(quizDetail.quiz.settings?.requireIdentity).toBe(true);
+    expect(quizDetail.quiz.settings?.autoPlaySec).toBe(0);
+
     const roomRes = await SELF.fetch("http://localhost/api/host/rooms", {
       method: "POST",
       headers,
-      body: JSON.stringify({
-        quizId: quiz.id,
-        settings: { requireIdentity: true, singleDeviceLock: true },
-      }),
+      body: JSON.stringify({ quizId: quiz.id }),
     });
     const { pin } = (await roomRes.json()) as { pin: string };
 

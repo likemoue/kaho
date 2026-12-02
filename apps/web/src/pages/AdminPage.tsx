@@ -16,14 +16,17 @@ import {
   Trash2,
   Edit3,
   Clock,
+  Settings,
   Trophy,
 } from "lucide-react";
 import {
+  DEFAULT_ROOM_SETTINGS,
   SAMPLE_QUIZ_CSV,
   type QuestionDTO,
   type QuestionOption,
   type QuestionType,
   type QuizDTO,
+  type RoomSettings,
 } from "@kaho/shared";
 import { useI18n } from "../i18n/I18nContext";
 import { Navbar } from "../components/Navbar";
@@ -56,16 +59,6 @@ interface ActiveRoomSummary {
   startedAt: number;
 }
 
-interface AssignmentSummary {
-  id: string;
-  code: string;
-  quiz_id: string;
-  quiz_title: string;
-  opens_at: number;
-  closes_at: number;
-  attempt_count: number;
-}
-
 const DEFAULT_OPTIONS: QuestionOption[] = [
   { text: "", isCorrect: true },
   { text: "", isCorrect: false },
@@ -83,7 +76,6 @@ export function AdminPage() {
   const [selectedQuiz, setSelectedQuiz] = useState<QuizDTO | null>(null);
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [activeRooms, setActiveRooms] = useState<ActiveRoomSummary[]>([]);
-  const [assignments, setAssignments] = useState<AssignmentSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [banner, setBanner] = useState<string | null>(null);
   const [uploadingImg, setUploadingImg] = useState(false);
@@ -101,7 +93,7 @@ export function AdminPage() {
   const [qType, setQType] = useState<QuestionType>("multiple_choice");
   const [qPrompt, setQPrompt] = useState("");
   const [qImageUrl, setQImageUrl] = useState("");
-  const [qTimeLimit, setQTimeLimit] = useState(20);
+  const [qTimeLimit, setQTimeLimit] = useState(10);
   const [qMultiplier, setQMultiplier] = useState<1 | 2>(1);
   const [qOptions, setQOptions] = useState<QuestionOption[]>(DEFAULT_OPTIONS);
 
@@ -121,24 +113,19 @@ export function AdminPage() {
       const meData = (await meRes.json()) as { email: string };
       setEmail(meData.email);
 
-      const [qRes, sRes, aRes, asRes] = await Promise.all([
+      const [qRes, sRes, aRes] = await Promise.all([
         fetch(`/api/admin/quizzes?filter=${filterOverride}`),
         fetch("/api/admin/sessions"),
         fetch("/api/host/rooms/active"),
-        fetch("/api/admin/assignments"),
       ]);
       const qData = (await qRes.json()) as { quizzes: QuizDTO[] };
       const sData = (await sRes.json()) as { sessions: SessionSummary[] };
       const aData = aRes.ok
         ? ((await aRes.json()) as { activeRooms: ActiveRoomSummary[] })
         : { activeRooms: [] };
-      const asData = asRes.ok
-        ? ((await asRes.json()) as { assignments: AssignmentSummary[] })
-        : { assignments: [] };
       setQuizzes(qData.quizzes || []);
       setSessions(sData.sessions || []);
       setActiveRooms(aData.activeRooms || []);
-      setAssignments(asData.assignments || []);
     } catch {
       setAuthError(t.common.statusError);
     } finally {
@@ -235,7 +222,7 @@ export function AdminPage() {
     setQType("multiple_choice");
     setQPrompt("");
     setQImageUrl("");
-    setQTimeLimit(20);
+    setQTimeLimit(10);
     setQMultiplier(1);
     setQOptions(DEFAULT_OPTIONS.map((o) => ({ ...o })));
     setShowQuestionForm(true);
@@ -396,23 +383,30 @@ export function AdminPage() {
     }
   }
 
-  async function handleCreateAssignment(quizId: string) {
-    const now = Date.now();
-    const res = await fetch("/api/admin/assignments", {
-      method: "POST",
+  async function handleUpdateQuizSettings(patch: Partial<RoomSettings>) {
+    if (!selectedQuiz) return;
+    const nextSettings: RoomSettings = {
+      ...DEFAULT_ROOM_SETTINGS,
+      ...(selectedQuiz.settings ?? {}),
+      ...patch,
+    };
+    setSelectedQuiz({ ...selectedQuiz, settings: nextSettings });
+    const res = await fetch(`/api/admin/quizzes/${selectedQuiz.id}`, {
+      method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        quizId,
-        opensAt: now,
-        closesAt: now + 7 * 24 * 3600 * 1000,
-      }),
+      body: JSON.stringify({ settings: nextSettings }),
+    });
+    if (!res.ok) {
+      await loadQuizDetail(selectedQuiz.id);
+    }
+  }
+
+  async function handleDeleteSession(sessionId: string) {
+    const res = await fetch(`/api/admin/sessions/${sessionId}`, {
+      method: "DELETE",
     });
     if (res.ok) {
-      const data = (await res.json()) as { assignment: { code: string } };
-      const link = `${window.location.origin}/assign/${data.assignment.code}`;
-      navigator.clipboard?.writeText(link);
-      setBanner(`${t.admin.assignmentCreated} ${link}`);
-      await loadDashboard();
+      setSessions((prev) => prev.filter((s) => s.id !== sessionId));
     }
   }
 
@@ -628,7 +622,7 @@ export function AdminPage() {
                               className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-xs font-semibold text-white transition hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-40"
                             >
                               <Play className="h-3.5 w-3.5" />
-                              Host
+                              {t.admin.hostNow}
                             </button>
                             <button
                               type="button"
@@ -647,58 +641,6 @@ export function AdminPage() {
                               <Trash2 className="h-4 w-4" />
                             </button>
                           </div>
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </section>
-
-            {/* Self-paced assignments */}
-            <section className="rounded-2xl border border-white/10 bg-white/5 p-5 backdrop-blur">
-              <h2 className="mb-3 flex items-center gap-2 text-base font-bold text-white">
-                <Clock className="h-4 w-4 text-violet-300" />
-                {t.admin.assignmentsTitle}
-              </h2>
-              {assignments.length === 0 ? (
-                <p className="text-xs text-slate-400">—</p>
-              ) : (
-                <ul className="space-y-2">
-                  {assignments.slice(0, 8).map((a) => {
-                    const url = `${window.location.origin}/assign/${a.code}`;
-                    return (
-                      <li
-                        key={a.id}
-                        className="flex items-center justify-between rounded-xl border border-white/10 bg-slate-900/50 px-3 py-2.5 text-xs"
-                      >
-                        <div>
-                          <div className="font-semibold text-white">
-                            {a.quiz_title} <span className="text-violet-300">/{a.code}</span>
-                          </div>
-                          <div className="text-slate-400">
-                            {a.attempt_count} lượt nộp · Hạn:{" "}
-                            {new Date(a.closes_at).toLocaleDateString()}
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              navigator.clipboard.writeText(url);
-                              setBanner(`${t.common.copied} ${url}`);
-                            }}
-                            className="rounded-lg border border-white/15 px-2.5 py-1 text-slate-200 hover:bg-white/10"
-                          >
-                            {t.common.copy}
-                          </button>
-                          <a
-                            href={`/api/admin/assignments/${a.id}/export`}
-                            className="inline-flex items-center gap-1 rounded-lg bg-violet-600/80 px-2.5 py-1 font-medium text-white hover:bg-violet-500"
-                          >
-                            <Download className="h-3.5 w-3.5" />
-                            CSV
-                          </a>
                         </div>
                       </li>
                     );
@@ -747,6 +689,14 @@ export function AdminPage() {
                           <Download className="h-3.5 w-3.5" />
                           {t.admin.exportReport}
                         </a>
+                        <button
+                          type="button"
+                          onClick={() => void handleDeleteSession(s.id)}
+                          title={t.common.delete}
+                          className="rounded-lg p-1.5 text-slate-400 transition hover:bg-rose-500/20 hover:text-rose-300"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
                       </div>
                     </li>
                   ))}
@@ -789,15 +739,6 @@ export function AdminPage() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => void handleCreateAssignment(selectedQuiz.id)}
-                      disabled={(selectedQuiz.questions?.length ?? 0) === 0}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-violet-400/35 bg-violet-500/15 px-3 py-2 text-xs font-semibold text-violet-200 hover:bg-violet-500/25 disabled:opacity-40"
-                    >
-                      <Clock className="h-3.5 w-3.5" />
-                      {t.admin.createAssignmentBtn}
-                    </button>
-                    <button
-                      type="button"
                       onClick={() => void handleHostQuiz(selectedQuiz.id)}
                       disabled={(selectedQuiz.questions?.length ?? 0) === 0}
                       className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-40"
@@ -807,6 +748,116 @@ export function AdminPage() {
                     </button>
                   </div>
                 </div>
+
+                {/* Game settings configured at quiz stage */}
+                {(() => {
+                  const cfg: RoomSettings = {
+                    ...DEFAULT_ROOM_SETTINGS,
+                    ...(selectedQuiz.settings ?? {}),
+                  };
+                  return (
+                    <div className="mb-5 rounded-xl border border-white/10 bg-slate-900/50 p-4">
+                      <div className="mb-2.5 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-violet-300">
+                        <Settings className="h-3.5 w-3.5" />
+                        {t.host.roomSettings}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-x-5 gap-y-2.5 text-xs text-slate-200">
+                        <label className="flex cursor-pointer items-center gap-1.5">
+                          <input
+                            type="checkbox"
+                            checked={cfg.countdown321}
+                            onChange={(e) =>
+                              void handleUpdateQuizSettings({ countdown321: e.target.checked })
+                            }
+                            className="accent-violet-500"
+                          />
+                          {t.host.countdown321}
+                        </label>
+                        <label className="flex cursor-pointer items-center gap-1.5">
+                          <input
+                            type="checkbox"
+                            checked={cfg.showQuestionOnPlayer}
+                            onChange={(e) =>
+                              void handleUpdateQuizSettings({
+                                showQuestionOnPlayer: e.target.checked,
+                              })
+                            }
+                            className="accent-violet-500"
+                          />
+                          {t.host.showQuestionOnPlayer}
+                        </label>
+                        <label className="flex cursor-pointer items-center gap-1.5">
+                          <input
+                            type="checkbox"
+                            checked={cfg.shuffleQuestions}
+                            onChange={(e) =>
+                              void handleUpdateQuizSettings({
+                                shuffleQuestions: e.target.checked,
+                              })
+                            }
+                            className="accent-violet-500"
+                          />
+                          {t.host.shuffleQuestions}
+                        </label>
+                        <label className="flex cursor-pointer items-center gap-1.5">
+                          <input
+                            type="checkbox"
+                            checked={cfg.shuffleOptions}
+                            onChange={(e) =>
+                              void handleUpdateQuizSettings({ shuffleOptions: e.target.checked })
+                            }
+                            className="accent-violet-500"
+                          />
+                          {t.host.shuffleOptions}
+                        </label>
+                        <label className="flex cursor-pointer items-center gap-1.5">
+                          <input
+                            type="checkbox"
+                            checked={cfg.requireIdentity}
+                            onChange={(e) =>
+                              void handleUpdateQuizSettings({
+                                requireIdentity: e.target.checked,
+                              })
+                            }
+                            className="accent-violet-500"
+                          />
+                          {t.host.requireIdentity}
+                        </label>
+                        <label className="flex cursor-pointer items-center gap-1.5">
+                          <input
+                            type="checkbox"
+                            checked={cfg.singleDeviceLock}
+                            onChange={(e) =>
+                              void handleUpdateQuizSettings({
+                                singleDeviceLock: e.target.checked,
+                              })
+                            }
+                            className="accent-violet-500"
+                          />
+                          {t.host.singleDeviceLock}
+                        </label>
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-slate-400">{t.host.autoPlayLabel}:</span>
+                          <select
+                            value={cfg.autoPlaySec}
+                            onChange={(e) =>
+                              void handleUpdateQuizSettings({
+                                autoPlaySec: Number(e.target.value),
+                              })
+                            }
+                            className="rounded-lg border border-white/15 bg-slate-950 px-2 py-1 text-xs text-white"
+                          >
+                            <option value={0}>{t.host.autoPlayOff}</option>
+                            <option value={3}>3s</option>
+                            <option value={5}>5s</option>
+                            <option value={6}>6s</option>
+                            <option value={10}>10s</option>
+                          </select>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 {/* CSV Import Modal */}
                 {showImport && (

@@ -181,11 +181,14 @@ describe("Phase 3: QuizRoom Durable Object WebSocket & Alarm Lifecycle", () => {
       }),
     });
 
-    // 2. Host creates room
+    // 2. Host creates room (disable default countdown/autoPlay/shuffle for deterministic lifecycle assertions)
     const roomRes = await SELF.fetch("http://localhost/api/host/rooms", {
       method: "POST",
       headers: authHeaders,
-      body: JSON.stringify({ quizId: quiz.id }),
+      body: JSON.stringify({
+        quizId: quiz.id,
+        settings: { countdown321: false, autoPlaySec: 0, shuffleOptions: false },
+      }),
     });
     expect(roomRes.status).toBe(201);
     const { sessionId, pin } = (await roomRes.json()) as { sessionId: string; pin: string };
@@ -244,6 +247,8 @@ describe("Phase 3: QuizRoom Durable Object WebSocket & Alarm Lifecycle", () => {
     const q1Result = await waitForMessage(hostMsgs, "SYNC_HOST", hostCursor);
     expect(q1Result.state.phase).toBe("QUESTION_RESULT");
     expect(q1Result.state.lastResult?.correctIndices).toEqual([1]);
+    expect(q1Result.state.lastResult?.fastestPlayer?.nickname).toBe("An");
+    expect(q1Result.state.nextStepAt).toBe(0);
 
     // Test Player 1 reconnect mid-game via new WebSocket + playerToken
     p1Ws.close();

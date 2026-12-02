@@ -36,11 +36,11 @@ export interface RoomSettings {
 }
 
 export const DEFAULT_ROOM_SETTINGS: RoomSettings = {
-  countdown321: false,
-  autoPlaySec: 0,
+  countdown321: true,
+  autoPlaySec: 5,
   showQuestionOnPlayer: true,
   shuffleQuestions: false,
-  shuffleOptions: false,
+  shuffleOptions: true,
   requireIdentity: false,
   singleDeviceLock: false,
 };
@@ -104,6 +104,12 @@ export interface QuestionResultSummary {
   acceptedTexts?: string[];
   distribution: number[];
   wordCloud?: Array<{ word: string; count: number }>;
+  fastestPlayer?: {
+    nickname: string;
+    avatar?: string;
+    pointsEarned: number;
+    elapsedMs: number;
+  } | null;
   totalAnswers: number;
   top5: LeaderboardEntry[];
 }

@@ -70,9 +70,11 @@ hostRoomRoutes.post("/rooms", async (c) => {
     return c.json({ error: "BAD_REQUEST", message: "quizId is required" }, 400);
   }
 
-  const quiz = await c.env.DB.prepare(`SELECT id, title FROM quizzes WHERE id = ?`)
+  const quiz = await c.env.DB.prepare(
+    `SELECT id, title, settings_json FROM quizzes WHERE id = ?`,
+  )
     .bind(quizId)
-    .first<{ id: string; title: string }>();
+    .first<{ id: string; title: string; settings_json: string | null }>();
 
   if (!quiz) {
     return c.json({ error: "NOT_FOUND", message: "Quiz not found" }, 404);
@@ -113,8 +115,13 @@ hostRoomRoutes.post("/rooms", async (c) => {
     return c.json({ error: "BAD_REQUEST", message: "Quiz has no questions" }, 400);
   }
 
+  const savedQuizSettings = quiz.settings_json
+    ? (JSON.parse(quiz.settings_json) as Partial<RoomSettings>)
+    : {};
+
   const settings: RoomSettings = {
     ...DEFAULT_ROOM_SETTINGS,
+    ...savedQuizSettings,
     ...(body?.settings ?? {}),
   };
 

@@ -182,7 +182,10 @@ describe("Phase 7: New question types, Word Cloud, Poll & Shuffle", () => {
     const roomRes = await SELF.fetch("http://localhost/api/host/rooms", {
       method: "POST",
       headers: authHeaders,
-      body: JSON.stringify({ quizId: quiz.id }),
+      body: JSON.stringify({
+        quizId: quiz.id,
+        settings: { countdown321: false, autoPlaySec: 0, shuffleOptions: false },
+      }),
     });
     const { pin } = (await roomRes.json()) as { pin: string };
 

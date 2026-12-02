@@ -16,7 +16,7 @@ import {
   VolumeX,
   X,
 } from "lucide-react";
-import type { HostSyncPayload, RoomSettings, ServerMessage } from "@kaho/shared";
+import type { HostSyncPayload, ServerMessage } from "@kaho/shared";
 import { useI18n } from "../i18n/I18nContext";
 import { useRoomSocket } from "../lib/wsClient";
 import { OPTION_THEMES } from "../lib/answerShapes";
@@ -26,11 +26,12 @@ import { LanguageSwitcher } from "../components/LanguageSwitcher";
 
 export function HostPage() {
   const { pin = "" } = useParams();
-  const { t } = useI18n();
+  const { t, tf } = useI18n();
 
   const [hostState, setHostState] = useState<HostSyncPayload | null>(null);
   const [answerCountLive, setAnswerCountLive] = useState(0);
   const [secondsLeft, setSecondsLeft] = useState(0);
+  const [nextStepLeft, setNextStepLeft] = useState(0);
   const [copied, setCopied] = useState(false);
   const [muted, setMuted] = useState(false);
   const [botsActive, setBotsActive] = useState(false);
@@ -148,13 +149,28 @@ export function HostPage() {
 
     if (hostState.phase === "QUESTION_RESULT") {
       soundBoard.playRevealChime();
-      return;
     }
     if (hostState.phase === "PODIUM_FINAL") {
       soundBoard.playPodiumFanfare();
+      setNextStepLeft(0);
       return;
     }
 
+    if (hostState.phase === "QUESTION_RESULT" || hostState.phase === "LEADERBOARD") {
+      if (!hostState.nextStepAt) {
+        setNextStepLeft(0);
+        return;
+      }
+      const tickNext = () => {
+        const nowServer = Date.now() - offset;
+        setNextStepLeft(Math.max(0, Math.ceil((hostState.nextStepAt - nowServer) / 1000)));
+      };
+      tickNext();
+      const timer = window.setInterval(tickNext, 200);
+      return () => window.clearInterval(timer);
+    }
+
+    setNextStepLeft(0);
     if (!q || hostState.phase !== "QUESTION_ACTIVE") return;
     soundBoard.playCountdownBeep(true);
     let lastBeepSec = -1;
@@ -170,11 +186,7 @@ export function HostPage() {
     tick();
     const timer = window.setInterval(tick, 200);
     return () => window.clearInterval(timer);
-  }, [hostState?.currentQuestion?.index, hostState?.phase, hostState?.countdownUntil]);
-
-  function updateSetting(patch: Partial<RoomSettings>) {
-    send({ type: "HOST_UPDATE_SETTINGS", settings: patch });
-  }
+  }, [hostState?.currentQuestion?.index, hostState?.phase, hostState?.countdownUntil, hostState?.nextStepAt]);
 
   function copyLink() {
     navigator.clipboard.writeText(inviteUrl);
@@ -291,77 +303,6 @@ export function HostPage() {
                   </button>
                 </div>
 
-                {/* Lobby Room Settings */}
-                <div className="mb-4 flex flex-wrap items-center gap-4 rounded-2xl border border-white/10 bg-slate-950/45 px-4 py-3 text-xs">
-                  <label className="inline-flex cursor-pointer items-center gap-2 font-medium text-slate-200">
-                    <input
-                      type="checkbox"
-                      checked={hostState.settings.countdown321}
-                      onChange={(e) => updateSetting({ countdown321: e.target.checked })}
-                      className="h-4 w-4 accent-violet-500"
-                    />
-                    {t.host.countdown321}
-                  </label>
-                  <label className="inline-flex cursor-pointer items-center gap-2 font-medium text-slate-200">
-                    <input
-                      type="checkbox"
-                      checked={hostState.settings.showQuestionOnPlayer}
-                      onChange={(e) => updateSetting({ showQuestionOnPlayer: e.target.checked })}
-                      className="h-4 w-4 accent-violet-500"
-                    />
-                    {t.host.showQuestionOnPlayer}
-                  </label>
-                  <label className="inline-flex cursor-pointer items-center gap-2 font-medium text-slate-200">
-                    <input
-                      type="checkbox"
-                      checked={hostState.settings.shuffleQuestions}
-                      onChange={(e) => updateSetting({ shuffleQuestions: e.target.checked })}
-                      className="h-4 w-4 accent-violet-500"
-                    />
-                    {t.host.shuffleQuestions}
-                  </label>
-                  <label className="inline-flex cursor-pointer items-center gap-2 font-medium text-slate-200">
-                    <input
-                      type="checkbox"
-                      checked={hostState.settings.shuffleOptions}
-                      onChange={(e) => updateSetting({ shuffleOptions: e.target.checked })}
-                      className="h-4 w-4 accent-violet-500"
-                    />
-                    {t.host.shuffleOptions}
-                  </label>
-                  <label className="inline-flex cursor-pointer items-center gap-2 font-medium text-slate-200">
-                    <input
-                      type="checkbox"
-                      checked={hostState.settings.requireIdentity}
-                      onChange={(e) => updateSetting({ requireIdentity: e.target.checked })}
-                      className="h-4 w-4 accent-violet-500"
-                    />
-                    {t.host.requireIdentity}
-                  </label>
-                  <label className="inline-flex cursor-pointer items-center gap-2 font-medium text-slate-200">
-                    <input
-                      type="checkbox"
-                      checked={hostState.settings.singleDeviceLock}
-                      onChange={(e) => updateSetting({ singleDeviceLock: e.target.checked })}
-                      className="h-4 w-4 accent-violet-500"
-                    />
-                    {t.host.singleDeviceLock}
-                  </label>
-                  <label className="inline-flex items-center gap-2 font-medium text-slate-200">
-                    <span>{t.host.autoPlayLabel}:</span>
-                    <select
-                      value={hostState.settings.autoPlaySec}
-                      onChange={(e) => updateSetting({ autoPlaySec: Number(e.target.value) })}
-                      className="rounded-lg border border-white/15 bg-slate-900 px-2 py-1 text-xs text-white"
-                    >
-                      <option value={0}>{t.host.autoPlayOff}</option>
-                      <option value={4}>4s</option>
-                      <option value={6}>6s</option>
-                      <option value={10}>10s</option>
-                    </select>
-                  </label>
-                </div>
-
                 {hostState.players.length === 0 ? (
                   <p className="py-16 text-center text-slate-400">{t.host.noPlayersYet}</p>
                 ) : (
@@ -459,17 +400,50 @@ export function HostPage() {
         {/* QUESTION RESULT */}
         {hostState.phase === "QUESTION_RESULT" && q && result && (
           <div className="space-y-6">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <h2 className="text-2xl font-black">{q.prompt}</h2>
-              <button
-                type="button"
-                onClick={() => send({ type: "HOST_NEXT_STEP" })}
-                className="inline-flex items-center gap-2 rounded-2xl bg-violet-600 px-6 py-3 text-base font-black hover:bg-violet-500"
-              >
-                {q.index + 1 >= q.total ? t.host.finishGame : t.host.showLeaderboard}
-                <SkipForward className="h-5 w-5" />
-              </button>
+              <div className="flex items-center gap-3">
+                {nextStepLeft > 0 && (
+                  <span className="rounded-full border border-amber-400/40 bg-amber-500/20 px-3.5 py-1.5 text-sm font-bold text-amber-200">
+                    {tf(t.host.nextStepCountdown, { sec: nextStepLeft })}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={() => send({ type: "HOST_NEXT_STEP" })}
+                  className="inline-flex items-center gap-2 rounded-2xl bg-violet-600 px-6 py-3 text-base font-black hover:bg-violet-500"
+                >
+                  {q.index + 1 >= q.total ? t.host.finishGame : t.host.showLeaderboard}
+                  <SkipForward className="h-5 w-5" />
+                </button>
+              </div>
             </div>
+
+            {result.fastestPlayer && (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-400/40 bg-gradient-to-r from-amber-500/20 via-orange-500/15 to-violet-500/15 px-5 py-3 shadow-lg">
+                <div className="flex items-center gap-3">
+                  <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-400/25 text-xl">
+                    ⚡
+                  </span>
+                  <div>
+                    <div className="text-xs font-bold uppercase tracking-wider text-amber-300">
+                      {t.host.fastestPlayerLabel}
+                    </div>
+                    <div className="text-lg font-black text-white">
+                      {result.fastestPlayer.avatar} {result.fastestPlayer.nickname}
+                    </div>
+                  </div>
+                </div>
+                <div className="flex items-center gap-3 text-sm font-bold">
+                  <span className="rounded-xl bg-emerald-500/20 px-3 py-1 text-emerald-300">
+                    +{result.fastestPlayer.pointsEarned} {t.common.points}
+                  </span>
+                  <span className="rounded-xl bg-white/10 px-3 py-1 text-slate-200">
+                    {(result.fastestPlayer.elapsedMs / 1000).toFixed(1)}s
+                  </span>
+                </div>
+              </div>
+            )}
 
             {/* Result visualization: Word Cloud / Type Answer / Distribution Bars */}
             {result.questionType === "word_cloud" ? (
@@ -550,16 +524,23 @@ export function HostPage() {
         {/* LEADERBOARD */}
         {hostState.phase === "LEADERBOARD" && (
           <div className="mx-auto w-full max-w-2xl space-y-5">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <h2 className="text-3xl font-black">{t.host.leaderboardTitle}</h2>
-              <button
-                type="button"
-                onClick={() => send({ type: "HOST_NEXT_STEP" })}
-                className="inline-flex items-center gap-2 rounded-2xl bg-violet-600 px-6 py-3 text-base font-black hover:bg-violet-500"
-              >
-                {t.host.nextQuestion}
-                <SkipForward className="h-5 w-5" />
-              </button>
+              <div className="flex items-center gap-3">
+                {nextStepLeft > 0 && (
+                  <span className="rounded-full border border-amber-400/40 bg-amber-500/20 px-3.5 py-1.5 text-sm font-bold text-amber-200">
+                    {tf(t.host.nextStepCountdown, { sec: nextStepLeft })}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={() => send({ type: "HOST_NEXT_STEP" })}
+                  className="inline-flex items-center gap-2 rounded-2xl bg-violet-600 px-6 py-3 text-base font-black hover:bg-violet-500"
+                >
+                  {t.host.nextQuestion}
+                  <SkipForward className="h-5 w-5" />
+                </button>
+              </div>
             </div>
 
             <div className="space-y-3">

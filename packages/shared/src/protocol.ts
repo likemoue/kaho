@@ -33,6 +33,7 @@ export interface HostSyncPayload {
   phase: RoomPhase;
   settings: RoomSettings;
   countdownUntil: number;
+  nextStepAt: number;
   maxPlayers: number;
   playerCount: number;
   players: PlayerPublicInfo[];
@@ -50,6 +51,7 @@ export interface PlayerSyncPayload {
   phase: RoomPhase;
   settings: RoomSettings;
   countdownUntil: number;
+  nextStepAt: number;
   playerId: string | null;
   playerToken?: string;
   nickname: string | null;

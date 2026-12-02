@@ -31,6 +31,7 @@ export function PlayPage() {
   const [textAnswer, setTextAnswer] = useState("");
   const [fatalError, setFatalError] = useState<string | null>(null);
   const [secondsLeft, setSecondsLeft] = useState<number>(0);
+  const [nextStepLeft, setNextStepLeft] = useState<number>(0);
 
   const canConnect = Boolean(savedToken || savedNickname);
 
@@ -106,6 +107,21 @@ export function PlayPage() {
       return () => window.clearInterval(timer);
     }
 
+    if (playerState.phase === "QUESTION_RESULT" || playerState.phase === "LEADERBOARD") {
+      if (!playerState.nextStepAt) {
+        setNextStepLeft(0);
+        return;
+      }
+      const tickNext = () => {
+        const nowServer = Date.now() - offset;
+        setNextStepLeft(Math.max(0, Math.ceil((playerState.nextStepAt - nowServer) / 1000)));
+      };
+      tickNext();
+      const timer = window.setInterval(tickNext, 200);
+      return () => window.clearInterval(timer);
+    }
+
+    setNextStepLeft(0);
     if (!q || playerState.phase !== "QUESTION_ACTIVE") return;
     const tick = () => {
       const nowServer = Date.now() - offset;
@@ -114,7 +130,7 @@ export function PlayPage() {
     tick();
     const timer = window.setInterval(tick, 200);
     return () => window.clearInterval(timer);
-  }, [playerState?.currentQuestion?.index, playerState?.phase, playerState?.countdownUntil]);
+  }, [playerState?.currentQuestion?.index, playerState?.phase, playerState?.countdownUntil, playerState?.nextStepAt]);
 
   if (fatalError) {
     return (
@@ -368,6 +384,14 @@ export function PlayPage() {
               <div className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-amber-500/20 px-4 py-1.5 text-sm font-bold text-amber-300">
                 <Flame className="h-4 w-4" />
                 {tf(t.play.streakBanner, { count: playerState.streak })}
+              </div>
+            )}
+
+            {nextStepLeft > 0 && (
+              <div className="mt-4">
+                <span className="inline-flex items-center rounded-full border border-amber-400/35 bg-amber-500/15 px-4 py-1.5 text-xs font-bold text-amber-200">
+                  {tf(t.play.nextInSeconds, { sec: nextStepLeft })}
+                </span>
               </div>
             )}
 

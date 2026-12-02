@@ -209,6 +209,7 @@ export class QuizRoom extends DurableObject<Env> {
     this.setMeta("phase", "LOBBY");
     this.setMeta("question_index", "-1");
     this.setMeta("countdown_until", "0");
+    this.setMeta("next_step_at", "0");
     this.setMeta("question_started_at", "0");
     this.setMeta("question_ends_at", "0");
     this.setMeta("last_result_json", "");
@@ -348,11 +349,14 @@ export class QuizRoom extends DurableObject<Env> {
       if (qIndex + 1 >= questions.length) {
         await this.enterFinalPodium();
       } else {
+        const nextAt = Date.now() + settings.autoPlaySec * 1000;
         this.setMeta("phase", "LEADERBOARD");
-        await this.ctx.storage.setAlarm(Date.now() + settings.autoPlaySec * 1000);
+        this.setMeta("next_step_at", String(nextAt));
+        await this.ctx.storage.setAlarm(nextAt);
         this.broadcastAllSync();
       }
     } else if (phase === "LEADERBOARD" && settings.autoPlaySec > 0) {
+      this.setMeta("next_step_at", "0");
       if (qIndex + 1 >= questions.length) {
         await this.enterFinalPodium();
       } else {
@@ -438,12 +442,17 @@ export class QuizRoom extends DurableObject<Env> {
           } else {
             this.setMeta("phase", "LEADERBOARD");
             if (settings.autoPlaySec > 0) {
-              await this.ctx.storage.setAlarm(Date.now() + settings.autoPlaySec * 1000);
+              const nextAt = Date.now() + settings.autoPlaySec * 1000;
+              this.setMeta("next_step_at", String(nextAt));
+              await this.ctx.storage.setAlarm(nextAt);
+            } else {
+              this.setMeta("next_step_at", "0");
             }
             this.broadcastAllSync();
           }
         } else if (phase === "LEADERBOARD") {
           await this.ctx.storage.deleteAlarm();
+          this.setMeta("next_step_at", "0");
           if (qIndex + 1 >= questions.length) {
             await this.enterFinalPodium();
           } else {
@@ -826,6 +835,7 @@ export class QuizRoom extends DurableObject<Env> {
     this.setMeta("phase", "QUESTION_ACTIVE");
     this.setMeta("question_index", String(index));
     this.setMeta("countdown_until", "0");
+    this.setMeta("next_step_at", "0");
     this.setMeta("question_started_at", String(now));
     this.setMeta("question_ends_at", String(endsAt));
     this.setMeta("last_result_json", "");
@@ -899,6 +909,38 @@ export class QuizRoom extends DurableObject<Env> {
             .map((w) => ({ word: w.display, count: w.count }))
         : undefined;
 
+    const questionStartedAt = Number(this.getMeta("question_started_at") ?? 0);
+    const fastestRows = isNeutralType
+      ? []
+      : this.ctx.storage.sql
+          .exec<{
+            nickname: string;
+            avatar: string;
+            points_earned: number;
+            answered_at: number;
+          }>(
+            `SELECT p.nickname, p.avatar, a.points_earned, a.answered_at
+             FROM answers a
+             JOIN players p ON p.id = a.player_id
+             WHERE a.question_index = ? AND a.is_correct = 1
+             ORDER BY a.points_earned DESC, a.answered_at ASC
+             LIMIT 1`,
+            index,
+          )
+          .toArray();
+    const fastestRow = fastestRows[0];
+    const fastestPlayer = fastestRow
+      ? {
+          nickname: fastestRow.nickname,
+          avatar: fastestRow.avatar || "🦊",
+          pointsEarned: fastestRow.points_earned,
+          elapsedMs:
+            questionStartedAt > 0
+              ? Math.max(0, fastestRow.answered_at - questionStartedAt)
+              : 0,
+        }
+      : null;
+
     const top5 = this.getLeaderboard(5);
     const summary: QuestionResultSummary = {
       questionIndex: index,
@@ -908,6 +950,7 @@ export class QuizRoom extends DurableObject<Env> {
       distribution,
       wordCloud,
       totalAnswers: ansRows.length,
+      fastestPlayer,
       top5,
     };
 
@@ -916,7 +959,11 @@ export class QuizRoom extends DurableObject<Env> {
 
     const settings = this.getSettings();
     if (settings.autoPlaySec > 0) {
-      await this.ctx.storage.setAlarm(Date.now() + settings.autoPlaySec * 1000);
+      const nextAt = Date.now() + settings.autoPlaySec * 1000;
+      this.setMeta("next_step_at", String(nextAt));
+      await this.ctx.storage.setAlarm(nextAt);
+    } else {
+      this.setMeta("next_step_at", "0");
     }
 
     this.broadcastAllSync();
@@ -924,6 +971,7 @@ export class QuizRoom extends DurableObject<Env> {
 
   private async enterFinalPodium(): Promise<void> {
     await this.ctx.storage.deleteAlarm();
+    this.setMeta("next_step_at", "0");
     this.setMeta("phase", "PODIUM_FINAL");
     await this.persistResultsToD1();
     this.broadcastAllSync();
@@ -1125,6 +1173,7 @@ export class QuizRoom extends DurableObject<Env> {
       phase,
       settings: this.getSettings(),
       countdownUntil: Number(this.getMeta("countdown_until") ?? 0),
+      nextStepAt: Number(this.getMeta("next_step_at") ?? 0),
       maxPlayers: this.getMaxPlayers(),
       playerCount: players.length,
       players,
@@ -1201,6 +1250,7 @@ export class QuizRoom extends DurableObject<Env> {
       phase,
       settings,
       countdownUntil: Number(this.getMeta("countdown_until") ?? 0),
+      nextStepAt: Number(this.getMeta("next_step_at") ?? 0),
       playerId: player?.id ?? null,
       playerToken: includeToken ? player?.token : undefined,
       nickname: player?.nickname ?? null,
