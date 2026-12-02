@@ -6,13 +6,21 @@
   "compatibility_flags": ["nodejs_compat"],
   "vars": {
     "DEV_AUTH_BYPASS": "false",
-    "MAX_PLAYERS_PER_ROOM": "350"
+    "MAX_PLAYERS_PER_ROOM": "350",
+    "CF_ACCESS_TEAM_DOMAIN": "https://ism-ismart.cloudflareaccess.com",
+    "CF_ACCESS_AUD": "76125b98c0afbb065d969702dd458e2d375c23a3624b466c3e88c7c77a782fbb"
   },
+  "routes": [
+    {
+      "pattern": "kaho.ism.io.vn",
+      "custom_domain": true
+    }
+  ],
   "d1_databases": [
     {
       "binding": "DB",
       "database_name": "kaho-db",
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "f930a211-2335-401a-9572-ce596a8ffdd6",
       "migrations_dir": "./apps/worker/migrations"
     }
   ],
